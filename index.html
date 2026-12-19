@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141c25">
+<title>VP Crypto Signs</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  html,body{margin:0;background:#0e141b;color:#d6dee8;font:15px/1.45 system-ui,'Segoe UI',Roboto,sans-serif}
+  #boot{padding:40px 20px;text-align:center;color:#8596a8}
+</style>
+</head>
+<body>
+<div id="root"><div id="boot">Завантаження…</div></div>
+<script type="module">
+// Завантажувач: версію беремо в обхід кешу, а самі файли — з відбитком версії в адресі,
+// тому після оновлення на ПК телефон отримує нову сторінку без очищення кешу.
+const boot = document.getElementById('boot')
+let ver = null
+try {
+  const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+  if (r.ok) ver = await r.json()
+} catch (e) { /* немає мережі — спробуємо без версії */ }
+const v = ver ? ver.app : String(Date.now())
+const css = document.createElement('link')
+css.rel = 'stylesheet'; css.href = 'style.css?v=' + v
+document.head.appendChild(css)
+try {
+  const app = await import('./app.js?v=' + v)
+  await app.start(ver, v)
+} catch (e) {
+  boot.textContent = 'Не вдалося запустити сторінку: ' + (e && e.message ? e.message : e)
+}
+</script>
+</body>
+</html>
