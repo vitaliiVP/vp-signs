@@ -59,8 +59,26 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 
 /* список монет */
 .list { padding: 4px 0; }
-.row { display: flex; align-items: center; gap: 4px; padding: 0 14px 0 4px; border-bottom: 1px solid var(--line-soft); }
-.row-link { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "coin px" "fc fc"; gap: 4px 12px; padding: 12px 0; }
+.row { display: flex; align-items: center; gap: 8px; padding: 0 14px 0 4px; border-bottom: 1px solid var(--line-soft); }
+.row > .star { width: 38px; }
+.row-link { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 64px 96px; grid-template-areas: "coin cap px" "fc fc fc"; gap: 4px 8px; padding: 12px 0; }
+.cap { grid-area: cap; text-align: right; font-size: 13px; color: var(--muted); align-self: baseline; }
+/* заголовки колонок: дотик — сортування, воронка — фільтр */
+.thead { display: grid; grid-template-columns: 38px minmax(0, 1fr) 64px 96px; gap: 0 8px; align-items: center;
+  padding: 4px 14px 2px 4px; border-bottom: 1px solid var(--line); }
+.thead > span { width: 38px; }
+.th { background: none; border: 0; padding: 6px 0; font-size: 12.5px; color: var(--muted); text-align: right; white-space: nowrap; }
+.th.l { text-align: left; }
+.th.on { color: var(--text); font-weight: 600; }
+.th.filt { display: grid; place-items: center; width: 32px; height: 30px; border-radius: 8px; }
+.th.filt svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.th.filt.on { background: var(--panel-2); color: var(--text); }
+.fcth { grid-column: 2 / span 2; padding-top: 0; }
+.th.filt { justify-self: end; position: relative; }
+.th.filt i { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+.filters { display: flex; gap: 6px; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line-soft); }
+.filters button { flex: none; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; }
+.filters button.on { color: var(--text); border-color: var(--blue); background: var(--panel-2); }
 .row-link:active { background: var(--panel); }
 .star { flex: none; width: 38px; height: 44px; background: none; border: 0; font-size: 19px; color: #4a5b6e; }
 .star.on { color: var(--amber); }
@@ -69,7 +87,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .coin b { font-size: 16px; }
 .coin small { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pin { color: var(--amber); font-size: 9px; font-style: normal; align-self: center; }
-.px { grid-area: px; text-align: right; display: flex; gap: 8px; align-items: baseline; justify-content: flex-end; }
+.px { grid-area: px; text-align: right; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
 .px small { font-size: 12.5px; }
 .fc { grid-area: fc; display: flex; align-items: center; justify-content: space-between; }
 .dir { font-size: 14px; } .dir b { font-weight: 700; }
