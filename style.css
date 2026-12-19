@@ -5,7 +5,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 400 15px/1.45 system-ui, 'Segoe UI', Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; padding-bottom: env(safe-area-inset-bottom); }
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
@@ -62,7 +62,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   background: rgba(239, 106, 127, .08); font-size: 14px; }
 
 /* сторінка монети */
-.coinhead { display: flex; align-items: center; gap: 10px; padding: 12px 14px 4px; }
+.coinhead { display: flex; align-items: center; gap: 10px; padding: 10px 14px 2px; }
 .back { font-size: 30px; line-height: 1; color: var(--muted); padding: 0 6px 4px 0; }
 .coinhead h1 { font-size: 22px; display: flex; flex-direction: column; line-height: 1.1; }
 .coinhead h1 small { font-size: 12.5px; color: var(--muted); font-weight: 400; }
@@ -90,3 +90,65 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 
 .foot { padding: 14px 14px 28px; font-size: 12.5px; line-height: 1.5; }
 .foot p { margin: 0 0 6px; }
+
+/* нижня навігація: три розділи */
+.bnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(3, 1fr);
+  background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.bnav a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 7px; font-size: 12px; color: var(--muted); }
+.bnav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bnav a.on { color: var(--text); }
+.bnav a.on svg { stroke: var(--up); }
+
+/* вибір монети */
+.chips-row { display: flex; gap: 6px; padding: 10px 14px 2px; overflow-x: auto; scrollbar-width: none; }
+.chips-row a { flex: none; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
+  font-size: 13.5px; color: var(--muted); }
+.chips-row a.on { color: var(--text); border-color: var(--blue); background: var(--panel-2); font-weight: 600; }
+
+.btn { display: block; text-align: center; border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px;
+  padding: 12px; font-weight: 600; }
+.btn.wide { margin: 12px 8px; }
+.linkbtn { background: none; border: 0; padding: 6px 0; color: var(--blue); font-size: 13.5px; text-align: left; }
+
+/* моделювання */
+.sim-chart { height: 280px; }
+.fc-strip { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  margin: 8px 8px 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 14px; }
+.order .ls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.order .ls button { padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); font-weight: 700; color: var(--muted); }
+.order .ls button.on.up { color: #0e141b; background: var(--up); border-color: var(--up); }
+.order .ls button.on.down { color: #0e141b; background: var(--down); border-color: var(--down); }
+.seg { display: flex; gap: 6px; margin: 10px 0 4px; }
+.seg button { flex: 1; padding: 7px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 14px; }
+.seg button.on { color: var(--text); border-color: var(--blue); }
+.fld { display: block; margin-top: 12px; font-size: 14px; color: var(--muted); }
+.fld input:not([type=range]) { display: block; width: 100%; margin-top: 5px; padding: 10px 11px; font: inherit; font-size: 16px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; font-variant-numeric: tabular-nums; }
+.fld input[type=range] { display: block; width: 100%; margin-top: 8px; accent-color: var(--blue); }
+.fld-row { display: flex; gap: 6px; align-items: stretch; }
+.fld-row input { flex: 1; }
+.pick { margin-top: 5px; width: 44px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel-2); font-size: 18px; }
+.pick.on { border-color: var(--amber); color: var(--amber); }
+.chips { display: flex; gap: 6px; margin-top: 6px; }
+.chips button { flex: 1; padding: 6px 0; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 13px; }
+.sum { display: grid; gap: 4px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.sum div { display: flex; justify-content: space-between; } .sum dt { color: var(--muted); } .sum dd { margin: 0; }
+.btn.trade { width: 100%; margin-top: 6px; color: #0e141b; border: 0; font-size: 16px; }
+.btn.trade.long { background: var(--up); } .btn.trade.short { background: var(--down); }
+#ord-err:empty { display: none; }
+.plist, .hist { list-style: none; padding: 0; margin: 8px 0 0; }
+.pos { padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.pos-top { display: flex; gap: 8px; align-items: baseline; }
+.pos-top b.num { margin-left: auto; }
+.pos-kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 10px; margin: 8px 0; }
+.pos-kv dt { color: var(--muted); font-size: 11.5px; } .pos-kv dd { margin: 0; }
+.pos-act { display: flex; gap: 6px; }
+.pos-act button { flex: 1; padding: 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); font-size: 13.5px; }
+.pos-act .danger { color: var(--down); }
+.hist li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line-soft); }
+.card h2 small { font-weight: 400; font-size: 12.5px; display: block; margin-top: 2px; }
+#toast { position: fixed; left: 12px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 20; padding: 11px 14px;
+  border-radius: 8px; background: #233040; border: 1px solid var(--line); font-size: 14px; opacity: 0; transform: translateY(8px);
+  transition: opacity .2s, transform .2s; pointer-events: none; }
+#toast.show { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
