@@ -26,15 +26,14 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .brand .vp { font-weight: 800; font-size: 21px; letter-spacing: -.02em;
   background: linear-gradient(180deg, #8ff5cf 0%, #2fbf8f 55%, #1d8f69 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 1px 0 #0b3a2a) drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
-.brand .bt { display: flex; flex-direction: column; line-height: 1.02; font-size: 15px; font-weight: 800; letter-spacing: .03em; }
-/* «Crypto Signs»: сріблясті об'ємні літери без контуру, з легкою тінню; шрифт з прямими гранями (як на ПК) */
+.brand .bt { display: flex; flex-direction: column; line-height: 1.02; font-size: 17px; font-weight: 800; letter-spacing: .03em; }
+/* «Crypto Signs»: білі літери без контуру, з легкою тінню; шрифт з прямими гранями (як на ПК) */
 .brand .bt { font-family: Bahnschrift, 'DIN Alternate', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-weight: 700; letter-spacing: .04em; }
 .brand .bt b {
   font-weight: 700;
   padding: .02em .03em .14em; margin: -.02em -.03em -.14em;  /* щоб градієнт покривав і хвостики g, y, p */
-  background: linear-gradient(180deg, #fbfcfd 0%, #dfe5eb 30%, #aab4bf 48%, #8a95a2 52%, #c9d1da 70%, #eef2f6 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-stroke: 0;
-  filter: drop-shadow(0 1px 0 rgba(0,0,0,.45)) drop-shadow(0 2px 2px rgba(0,0,0,.28));
+  background: none; color: #ffffff; -webkit-text-fill-color: #ffffff; -webkit-text-stroke: 0;
+  filter: drop-shadow(0 1px 0 rgba(0,0,0,.5)) drop-shadow(0 2px 3px rgba(0,0,0,.3));
 }
 .top-r { display: flex; align-items: center; gap: 8px; }
 .iconbtn { display: grid; place-items: center; width: 38px; height: 34px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); }
