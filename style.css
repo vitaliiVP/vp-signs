@@ -1,3 +1,4 @@
+@font-face { font-family: 'Montserrat Logo'; src: url('montserrat-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
 @font-face { font-family: 'Montserrat Logo'; src: url('montserrat-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
 :root {
   --bg: #0e141b; --panel: #141c25; --panel-2: #1a2430; --line: #273443; --line-soft: #1c2733;
@@ -232,4 +233,5 @@ body.noscroll { overflow: hidden; }
 .jr-mid, .jr-bot { display: flex; gap: 10px; justify-content: space-between; margin-top: 3px; }
 
 /* як у макеті: CRYPTO — білим, SIGNS — зеленим */
-.brand .bt b:last-child { color: #2fe08a; -webkit-text-fill-color: #2fe08a; }
+.brand .bt b:last-child { color: #2fe08a; -webkit-text-fill-color: #2fe08a;
+  font-weight: 700; letter-spacing: .385em; margin-right: -.265em; }  /* жирне SIGNS, розтягнуте до ширини CRYPTO */
