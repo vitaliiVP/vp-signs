@@ -33,7 +33,63 @@ export function predict(m, row) {
     const z = P[0] + P[1] + P[2]
     P = P.map((p) => p / z)
   }
+  // стиснення перекосу ріст/падіння до перевіреної поза вибіркою сили (як ModelBundle.predict на ПК)
+  const k = m.dir_slope == null ? 1 : m.dir_slope
+  if (k < 0.999) {
+    const s = P[CLASS_UP] + P[CLASS_DOWN]
+    const q2 = 1 / (1 + Math.exp(-k * logit(P[CLASS_UP] / Math.max(s, 1e-9))))
+    P[CLASS_UP] = s * q2; P[CLASS_DOWN] = s * (1 - q2)
+  }
   return P
+}
+
+function regPredict(r, x) {
+  let raw = r.baseline
+  for (const t of r.trees) {
+    let i = 0
+    while (!t.leaf[i]) {
+      const v = x[t.f[i]]
+      const left = Number.isNaN(v) ? t.m[i] === 1 : v <= t.t[i]
+      i = left ? t.l[i] : t.r[i]
+    }
+    raw += t.v[i]
+  }
+  return raw
+}
+
+// erfc з точністю ~1e-7 (Numerical Recipes, erfcc)
+function erfc(x) {
+  const z = Math.abs(x), t = 1 / (1 + 0.5 * z)
+  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 +
+    t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))))
+  return x >= 0 ? r : 2 - r
+}
+
+/** Параметри діапазону: логнормальний розподіл максимального руху вгору/вниз (як range_model.py). */
+export function rangeParams(m, row) {
+  if (!m.range) return null
+  const x = m.features.map((f) => { const v = row[f]; return v == null ? NaN : Math.fround(v) })
+  const Z90 = 1.2815515655446004
+  const out = { z80: m.range.z80, a: m.range.touch.a, b: m.range.touch.b }
+  for (const side of ['up', 'dn']) {
+    const med = regPredict(m.range[side + '_m'], x), q = regPredict(m.range[side + '_q'], x)
+    out[side + '_m'] = med; out[side + '_s'] = Math.max((q - med) / Z90, 0.05)
+  }
+  return out
+}
+/** Імовірність, що за горизонт ціна хоч раз дійде до рівня level. */
+export function touchProb(rp, price, level) {
+  if (!rp || !(level > 0) || !(price > 0)) return null
+  const side = level > price ? 'up' : 'dn'
+  const x = Math.max(Math.abs(level / price - 1), 1e-5)
+  const z = (Math.log(x) - rp[side + '_m']) / rp[side + '_s']
+  const raw = Math.min(Math.max(0.5 * erfc(z / Math.SQRT2), 1e-4), 1 - 1e-4)
+  return 1 / (1 + Math.exp(-(rp.a * Math.log(raw / (1 - raw)) + rp.b)))
+}
+export function rangeBounds(rp, price) {
+  if (!rp) return null
+  const hi = Math.exp(rp.up_m + rp.z80 * rp.up_s), lo = Math.exp(rp.dn_m + rp.z80 * rp.dn_s)
+  return { high: price * (1 + hi), low: price * (1 - lo), high_pct: hi * 100, low_pct: lo * 100 }
 }
 
 export function barrierWidth(sig, H) { return Math.max(sig * Math.sqrt(H), BARRIER_FLOOR) }
@@ -98,6 +154,9 @@ export function forecast(m, row, ctx, horizon) {
     trade_signal: trade, ev_net: direction === 'LONG' ? evL : evS,
     confidence: { level, score: Math.round(score * 1000) / 1000, simplified: true },
     strength: Math.abs(pu - pd) < 0.03 ? 'weak' : Math.abs(pu - pd) < 0.10 ? 'moderate' : 'strong',
+    range: (() => { const rp = rangeParams(m, row); if (!rp) return null
+      return { ...rangeBounds(rp, ctx.price), params: rp, touch_up_barrier: touchProb(rp, ctx.price, ctx.price * (1 + b)),
+        touch_down_barrier: touchProb(rp, ctx.price, ctx.price * (1 - b)) } })(),
     votes, status, notes,
   }
 }
