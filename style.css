@@ -187,3 +187,7 @@ body.noscroll { overflow: hidden; }
 .sres li { display: flex; align-items: center; border-bottom: 1px solid var(--line-soft); padding-right: 14px; }
 .sres a { flex: 1; display: grid; grid-template-columns: 1fr auto 64px; gap: 10px; align-items: baseline; padding: 12px 0; }
 .sres small { text-align: right; }
+.range-block { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.range-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.range-bar { display: flex; justify-content: space-between; margin-top: 6px; font-weight: 600; font-size: 15px; }
+.range-bar small { font-weight: 400; opacity: .8; }
