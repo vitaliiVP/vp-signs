@@ -276,11 +276,21 @@ function stars(level) {
 
 // ---------------------------------------------------------------- екрани
 // ---------------------------------------------------------------- спільні елементи екранів
-const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 86 86"><defs>
-<linearGradient id="csr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a8c"/><stop offset=".5" stop-color="#e0344f"/><stop offset="1" stop-color="#8f1a2e"/></linearGradient>
-<linearGradient id="csg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0f8a4f"/><stop offset=".55" stop-color="#25d07f"/><stop offset="1" stop-color="#9bffcf"/></linearGradient>
-<filter id="csgg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2"/></filter>
-</defs><g opacity="0.45" filter="url(#csgg)"><polygon points="49.54,84.63 78.54,34.63 69.46,29.37 40.46,79.37" fill="#25d07f"/><polygon points="85.25,38.52 81.53,19.02 62.75,25.48" fill="#25d07f"/></g><polygon points="19.40,35.20 38.40,35.20 60.40,75.20 50.40,85.20" fill="#000" opacity=".45"/><polygon points="18.00,33.00 37.00,33.00 59.00,73.00 49.00,83.00" fill="url(#csr)"/><polygon points="18.00,33.00 37.00,33.00 40.20,38.50 21.20,38.50" fill="#fff" opacity="0.35"/><polygon points="49.54,84.63 78.54,34.63 69.46,29.37 40.46,79.37" fill="url(#csg)"/><polygon points="85.25,38.52 81.53,19.02 62.75,25.48" fill="url(#csg)"/><line x1="49.54" y1="84.63" x2="78.54" y2="34.63" stroke="#eafff4" stroke-opacity=".55" stroke-width="1.1"/><polygon points="49.54,84.63 55.56,74.25 46.48,68.99 40.46,79.37" fill="#ffffff" opacity=".16"/></svg>`
+const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 10 88 88"><defs>
+<linearGradient id="csr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8b9c"/><stop offset=".45" stop-color="#e5465f"/><stop offset="1" stop-color="#9c1f35"/></linearGradient>
+<linearGradient id="csg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1a9a5e"/><stop offset=".6" stop-color="#34cf83"/><stop offset="1" stop-color="#7cf0b2"/></linearGradient>
+<linearGradient id="csf" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff8b9c" stop-opacity=".85"/><stop offset=".55" stop-color="#f6c2cb" stop-opacity=".45"/><stop offset="1" stop-color="#ffffff" stop-opacity=".05"/></linearGradient>
+<filter id="csb" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.6"/></filter>
+</defs>
+<g opacity="0.5" filter="url(#csb)"><polygon points="49.49,81.96 78.61,42.26 68.45,34.80 39.33,74.51" fill="#2fe08a"/><polygon points="61.47,32.35 85.29,23.24 85.00,42.65 69.63,33.19 79.79,40.64" fill="#2fe08a"/></g>
+<polygon points="16.20,36.80 32.38,36.80 46.79,59.45 38.26,71.95" fill="#000" opacity=".45"/>
+<polygon points="15.00,35.00 31.18,35.00 45.59,57.65 37.06,70.15" fill="url(#csr)"/>
+<polygon points="15.00,35.00 31.18,35.00 32.78,37.60 16.60,37.60" fill="#fff" opacity=".35"/>
+<polygon points="49.49,81.96 78.61,42.26 68.45,34.80 39.33,74.51" fill="url(#csg)"/>
+<polygon points="61.47,32.35 85.29,23.24 85.00,42.65 69.63,33.19 79.79,40.64" fill="url(#csg)"/>
+<polygon points="55.60,65.68 74.23,40.28 70.20,37.33 51.57,62.72" fill="#0b3d27" opacity=".28"/>
+<polygon points="49.49,81.96 58.23,70.05 45.74,65.77 39.33,74.51" fill="url(#csf)"/>
+<line x1="49.49" y1="81.96" x2="78.61" y2="42.26" stroke="#e9fff4" stroke-opacity=".5" stroke-width=".8"/></svg>`
 function header() {
   const st = S.err ? 'err' : S.loading ? 'busy' : 'ok'
   const when = S.updated ? hhmm(S.updated) : '…'
