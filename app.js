@@ -368,7 +368,7 @@ function listView() {
     return `<div class="row">
       ${starBtn(c.base)}
       <a class="row-link" href="#/c/${c.base}">
-      <span class="coin"><b>${esc(c.base)}</b><small>${esc(c.name && c.name !== c.base ? c.name : '')}</small></span>
+      <span class="coin"><b>${esc(c.base)}</b>${c.strong ? '<small class="hot" title="На ПК зараз ★★★ (висока впевненість)">★★★ ПК</small>' : ''}<small>${esc(c.name && c.name !== c.base ? c.name : '')}</small></span>
       <span class="cap num">${fmtCap(mcap)}</span>
       <span class="px num">${d && d.error ? '<span class="down small">помилка</span>' : fmtP(last)}
         ${d && d.chg24 != null ? `<small class="${d.chg24 >= 0 ? 'up' : 'down'}">${sgnPct(d.chg24)}</small>` : ''}</span>
