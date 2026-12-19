@@ -3,7 +3,7 @@
 import { buildFeatures, FEATURE_VERSION, MIN_BARS } from './features.js?v=781b6f348819'
 import { forecast, HORIZON_BARS } from './model.js?v=a58f5ad82fd2'
 import { levels, ema, resample } from './indicators.js?v=4d2d94cf5357'
-import * as sim from './sim.js?v=4199919b4e97'
+import * as sim from './sim.js?v=2865ee2d8e4f'
 
 const FAPI = 'https://fapi.binance.com'
 const BAR = 300000
@@ -28,8 +28,14 @@ const $ = (sel, el = document) => el.querySelector(sel)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
 // ---------------------------------------------------------------- дані Binance
-async function getJSON(url, opts) {
-  const r = await fetch(url, opts)
+async function getJSON(url, opts, timeoutMs = 15000) {
+  // без тайм-ауту один «завислий» запит на мобільному інтернеті зупиняв усе оновлення
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
+  let r
+  try { r = await fetch(url, { ...(opts || {}), signal: ctl.signal }) } catch (e) {
+    throw new Error(e.name === 'AbortError' ? 'немає відповіді від Binance' : 'немає з\'єднання')
+  } finally { clearTimeout(timer) }
   if (!r.ok) throw new Error(`${r.status} ${r.statusText || ''}`.trim())
   return r.json()
 }
@@ -407,7 +413,7 @@ function positionsHtml() {
         ${p.status === 'pending' ? '<span class="muted small">ліміт очікує</span>' : `<b class="num ${u && u.pnl >= 0 ? 'up' : 'down'}" id="pnl-${p.id}">${u ? (u.pnl >= 0 ? '+' : '') + u.pnl.toFixed(2) + ' USDT (' + sgnPct(u.roi, 1) + ')' : '…'}</b>`}</div>
       <dl class="pos-kv small num">
         <div><dt>${p.status === 'pending' ? 'Ліміт' : 'Вхід'}</dt><dd>${fmtP(p.entry || p.limit)}</dd></div>
-        <div><dt>Ціна</dt><dd id="mk-${p.id}">${fmtP(mark)}</dd></div>
+        <div><dt>Mark-ціна</dt><dd id="mk-${p.id}">${fmtP(mark)}</dd></div>
         <div><dt>Маржа</dt><dd>${p.margin.toFixed(2)}</dd></div>
         <div><dt>Стоп</dt><dd class="down">${p.sl ? fmtP(p.sl) : '—'}</dd></div>
         <div><dt>Тейк</dt><dd class="up">${p.tp ? fmtP(p.tp) : '—'}</dd></div>
@@ -427,6 +433,20 @@ function historyHtml() {
   return `<h2>Історія <small class="muted">${done.length} угод, у плюсі ${wins}, разом <span class="${tot >= 0 ? 'up' : 'down'}">${tot >= 0 ? '+' : ''}${tot.toFixed(2)} USDT</span></small></h2>
     <ul class="hist small">${done.slice(0, 30).map((p) => `<li><span><b>${esc(p.symbol.replace(/USDT$/, ''))}</b> <span class="${p.side === 'LONG' ? 'up' : 'down'}">${p.side} ${p.lev}x</span> <span class="muted">${esc(p.reason)}, ${hhmm(p.closed)}</span></span>
       <b class="num ${p.pnl >= 0 ? 'up' : 'down'}">${p.pnl >= 0 ? '+' : ''}${p.pnl.toFixed(2)}</b></li>`).join('')}</ul>`
+}
+async function closePosition(p) {
+  // закриваємо за свіжою mark-ціною Binance (як у позиціях на біржі), а не за збереженою
+  let mark = null
+  if (p.status === 'open') {
+    try { mark = +(await getJSON(`${FAPI}/fapi/v1/premiumIndex?symbol=${p.symbol}`, null, 8000)).markPrice } catch (e) { /* нижче — запасний варіант */ }
+    if (!(mark > 0)) mark = S.marks[p.symbol] || p.lastMark
+    if (!(mark > 0)) { toast('Немає ціни від Binance — перевір інтернет і спробуй ще раз'); render(); return }
+    S.marks[p.symbol] = mark
+  }
+  sim.close(S.sim, p, 'вручну', mark)
+  if (p.status === 'closed') toast(`${p.symbol.replace(/USDT$/, '')}: закрито за ${fmtP(p.exit)}, ${p.pnl >= 0 ? '+' : ''}${p.pnl.toFixed(2)} USDT`)
+  else if (p.status === 'cancelled') toast('Ордер скасовано')
+  render()
 }
 function toast(msg) {
   let t = $('#toast')
@@ -532,10 +552,10 @@ async function liveTick() {
           S.series.update({ time: Math.floor(t0 / 1000), open: agg[0].o, high: Math.max(...agg.map((b) => b.h)), low: Math.min(...agg.map((b) => b.l)), close: last.c })
         } catch (e) { /* свічка старша за останню на графіку */ }
       }
-      S.marks[base + 'USDT'] = last.c
+      if (!S.marks[base + 'USDT']) S.marks[base + 'USDT'] = last.c
     }
     if (v === 'sim') {
-      const syms = [...new Set(S.sim.positions.filter((p) => p.status === 'open').map((p) => p.symbol))].filter((s) => s !== base + 'USDT')
+      const syms = [...new Set(S.sim.positions.filter((p) => p.status === 'open').map((p) => p.symbol))]
       await Promise.all(syms.map(async (s) => {
         const r = await getJSON(`${FAPI}/fapi/v1/premiumIndex?symbol=${s}`).catch(() => null)
         if (r) S.marks[s] = +r.markPrice
@@ -623,11 +643,8 @@ document.addEventListener('click', (e) => {
   if (b.dataset.close) {
     const p = S.sim.positions.find((x) => x.id === +b.dataset.close)
     if (!p) return
-    const mark = S.marks[p.symbol] || p.lastMark
-    if (p.status === 'open' && !mark) { toast('Ще немає ціни — спробуй за кілька секунд'); return }
-    sim.close(S.sim, p, 'вручну', mark)
-    if (p.status === 'closed') toast(`${p.symbol.replace(/USDT$/, '')}: закрито, ${p.pnl >= 0 ? '+' : ''}${p.pnl.toFixed(2)} USDT`)
-    render()
+    b.disabled = true; b.textContent = '…'
+    closePosition(p)
   }
   if (b.dataset.edit) {
     const p = S.sim.positions.find((x) => x.id === +b.dataset.id)
@@ -669,10 +686,10 @@ export async function start(ver, appV) {
   if (!HORIZONS.includes(S.horizon)) S.horizon = '1h'
   if (!S.lastBase) S.lastBase = (S.cfg.coins[0] || DEFAULT_COINS[0]).base
   render()
-  await refresh()
-  if (S.route.base) ensureCoin(S.route.base)
-  scheduleRefresh()
-  setTimeout(syncLoop, SYNC_EVERY)
   setInterval(liveTick, 5000)
   simCheck(); setInterval(simCheck, 30000)
+  setTimeout(syncLoop, SYNC_EVERY)
+  if (S.route.base) ensureCoin(S.route.base)
+  await refresh()
+  scheduleRefresh()
 }
