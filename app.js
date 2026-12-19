@@ -1,7 +1,7 @@
 // VP Crypto Signs — мобільна версія. Дані бере сам телефон напряму з Binance Futures,
 // модель і перелік монет приходять з ПК (GitHub Pages). Нічого не збирає і не зберігає на сервері.
 import { buildFeatures, FEATURE_VERSION, MIN_BARS } from './features.js?v=781b6f348819'
-import { forecast, HORIZON_BARS } from './model.js?v=a58f5ad82fd2'
+import { forecast, HORIZON_BARS, touchProb } from './model.js?v=4c5d821608e1'
 import { levels, ema, rsi, resample, bollinger, vwap, macd } from './indicators.js?v=c9eb83979c92'
 import * as sim from './sim.js?v=2865ee2d8e4f'
 
@@ -321,7 +321,7 @@ function searchResults() {
 function searchOverlay() {
   if (!S.search.open) return ''
   return `<div class="search" role="dialog" aria-label="Пошук монети">
-    <div class="search-top"><input id="search-q" type="search" inputmode="search" autocomplete="off" placeholder="Назва монети, напр. EDEN" value="${esc(S.search.q)}">
+    <div class="search-top"><input id="search-q" type="search" inputmode="search" autocomplete="off" placeholder="Назва монети, напр. BTC" value="${esc(S.search.q)}">
       <button class="linkbtn" id="search-close">Закрити</button></div>
     <div id="search-res">${searchResults()}</div>
   </div>`
@@ -392,6 +392,14 @@ function fcPanel(f, h, price) {
       ${rng ? `<dt>Типовий хід</dt><dd class="num">${sgnPct(Math.min(rng.low, rng.high))} … ${sgnPct(Math.max(rng.low, rng.high))}</dd>` : ''}
       <dt>Діє до</dt><dd class="num">${hhmm(f.valid_until)}</dd>
     </dl>
+    ${f.range ? `<div class="range-block">
+      <div class="range-head"><b>Діапазон за ${H_LABEL[h]}</b><small class="muted">імовірність ~80%</small></div>
+      <div class="range-bar num"><span class="down">${fmtP(f.range.low)} <small>−${f.range.low_pct.toFixed(2)}%</small></span>
+        <span class="up">${fmtP(f.range.high)} <small>+${f.range.high_pct.toFixed(2)}%</small></span></div>
+      <p class="small muted">Величину руху модель прогнозує значно точніше за напрям — перевірено на 95 днях історії.</p>
+      <dl class="kv small"><dt>Шанс дійти до межі росту</dt><dd class="num up">${pct(f.range.touch_up_barrier)}</dd>
+        <dt>Шанс дійти до межі падіння</dt><dd class="num down">${pct(f.range.touch_down_barrier)}</dd></dl>
+    </div>` : ''}
     <p class="small ${f.trade_signal ? 'up' : 'muted'}">${f.trade_signal
       ? `Угода в цьому напрямку статистично окупається: очікувана вигода після комісій ${sgnPct(f.ev_net * 100)}.`
       : `Після комісій і проковзування очікувана вигода ${sgnPct(f.ev_net * 100)} — напрямок оцінено, але для угоди перевага замала.`}</p>
@@ -432,7 +440,7 @@ function fcStrip(f, h) {
   const up = f.direction === 'LONG'
   return `<div class="fc-strip">
     <span>Прогноз ${H_LABEL[h]}: <b class="${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} ${pct(f.p_dir)}</b> ${stars(f.confidence.level)}</span>
-    <span class="small muted num">межі ${fmtP(f.down_price)} – ${fmtP(f.up_price)}</span>
+    <span class="small muted num">${f.range ? `діапазон 80%: ${fmtP(f.range.low)} – ${fmtP(f.range.high)}` : `межі ${fmtP(f.down_price)} – ${fmtP(f.up_price)}`}</span>
   </div>`
 }
 function orderForm(base, f) {
@@ -479,7 +487,19 @@ function updateSummary() {
     <div><dt>Комісія входу</dt><dd class="num">${fee.toFixed(3)} USDT</dd></div>
     ${risk != null ? `<div><dt>Ризик до стопу</dt><dd class="num down">${risk.toFixed(2)} USDT</dd></div>` : ''}
     ${reward != null ? `<div><dt>Ціль до тейку</dt><dd class="num up">+${reward.toFixed(2)} USDT</dd></div>` : ''}
-    ${risk && reward ? `<div><dt>Ризик / прибуток</dt><dd class="num">1 : ${Math.abs(reward / risk).toFixed(2)}</dd></div>` : ''}`
+    ${risk && reward ? `<div><dt>Ризик / прибуток</dt><dd class="num">1 : ${Math.abs(reward / risk).toFixed(2)}</dd></div>` : ''}
+    ${touchRows(base, F)}`
+}
+function touchRows(base, F) {
+  const d = S.data[base], h = TF_HORIZON[S.tf]
+  const f = d && d.fc ? d.fc[h] : null
+  const rp = f && f.range ? f.range.params : null
+  const price = curMark(base)
+  if (!rp || !price) return ''
+  let out = ''
+  if (+F.tp > 0) out += `<div><dt>Шанс дійти до тейку за ${H_LABEL[h]}</dt><dd class="num up">${pct(touchProb(rp, price, +F.tp))}</dd></div>`
+  if (+F.sl > 0) out += `<div><dt>Шанс дійти до стопу за ${H_LABEL[h]}</dt><dd class="num down">${pct(touchProb(rp, price, +F.sl))}</dd></div>`
+  return out
 }
 function positionsHtml() {
   const act = S.sim.positions.filter((p) => p.status === 'open' || p.status === 'pending')
@@ -593,6 +613,7 @@ async function drawChart(base, mode) {
   if (S.showFc && f && f.direction) {
     line(f.up_price, '#38c797', `ріст ${pct(f.p_up)}`, 0)
     line(f.down_price, '#ef6a7f', `падіння ${pct(f.p_down)}`, 0)
+    if (f.range) { line(f.range.high, 'rgba(180,200,220,.6)', 'межа 80%', 2); line(f.range.low, 'rgba(180,200,220,.6)', 'межа 80%', 2) }
   }
   if (mode === 'sim') {
     for (const p of S.sim.positions) {
