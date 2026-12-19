@@ -1,0 +1,9 @@
+{
+  "name": "VP Crypto Signs",
+  "short_name": "Crypto Signs",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0e141b",
+  "theme_color": "#141c25",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
