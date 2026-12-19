@@ -1,8 +1,9 @@
 // VP Crypto Signs — мобільна версія. Дані бере сам телефон напряму з Binance Futures,
 // модель і перелік монет приходять з ПК (GitHub Pages). Нічого не збирає і не зберігає на сервері.
-import { buildFeatures, FEATURE_VERSION, MIN_BARS } from './features.js'
-import { forecast, HORIZON_BARS } from './model.js'
-import { levels, ema, resample } from './indicators.js'
+import { buildFeatures, FEATURE_VERSION, MIN_BARS } from './features.js?v=781b6f348819'
+import { forecast, HORIZON_BARS } from './model.js?v=a58f5ad82fd2'
+import { levels, ema, resample } from './indicators.js?v=4d2d94cf5357'
+import * as sim from './sim.js?v=4199919b4e97'
 
 const FAPI = 'https://fapi.binance.com'
 const BAR = 300000
@@ -19,7 +20,9 @@ const DEFAULT_COINS = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP'].map((b) => ({ base: b,
 const S = {
   ver: null, appV: '', cfg: { coins: DEFAULT_COINS, cost_rt: 0.0012 }, models: {},
   horizon: localStorage.getItem('h') || '1h', data: {}, btc: null, err: null, loading: false,
-  route: { view: 'list' }, tf: localStorage.getItem('tf') || '15m', showFc: true, showLv: true, chart: null,
+  route: { view: 'list' }, tf: localStorage.getItem('tf') || '15m', showFc: true, showLv: true, chart: null, series: null,
+  marks: {}, sim: null, armed: null, ordErr: '', lastBase: null,
+  form: { side: 'LONG', type: 'market', margin: '50', lev: 5, limit: '', sl: '', tp: '' },
 }
 const $ = (sel, el = document) => el.querySelector(sel)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -191,6 +194,7 @@ function stars(level) {
 }
 
 // ---------------------------------------------------------------- екрани
+// ---------------------------------------------------------------- спільні елементи екранів
 function header() {
   const st = S.err ? 'err' : S.loading ? 'busy' : 'ok'
   const when = S.updated ? hhmm(S.updated) : '…'
@@ -199,9 +203,30 @@ function header() {
     <button class="sync ${st}" id="refresh" aria-label="Оновити дані"><i></i>${S.loading ? 'оновлення…' : 'дані ' + when}</button>
   </header>`
 }
+function bottomNav() {
+  const v = S.route.view, b = S.route.base || S.lastBase
+  const item = (href, key, label, icon) => `<a href="${href}" class="${v === key ? 'on' : ''}" ${v === key ? 'aria-current="page"' : ''}>${icon}<span>${label}</span></a>`
+  return `<nav class="bnav" aria-label="Розділи">
+    ${item('#/', 'list', 'Прогноз', '<svg viewBox="0 0 24 24"><path d="M4 18h16M4 12h10M4 6h16"/></svg>')}
+    ${item('#/c/' + b, 'coin', 'Графік', '<svg viewBox="0 0 24 24"><path d="M4 19l5-6 4 3 7-9"/></svg>')}
+    ${item('#/sim/' + b, 'sim', 'Моделювання', '<svg viewBox="0 0 24 24"><path d="M7 4v16M7 8h-2v6h2M17 4v16M17 10h-2v4h2"/></svg>')}
+  </nav>`
+}
 function horizonBar() {
   return `<nav class="hz" aria-label="Горизонт прогнозу">${HORIZONS.map((h) =>
     `<button class="${h === S.horizon ? 'on' : ''}" data-h="${h}" ${S.ver && S.ver.models && !S.ver.models[h] ? 'disabled' : ''}>${H_LABEL[h]}</button>`).join('')}</nav>`
+}
+function coinChips(base, view) {
+  const coins = [...S.cfg.coins].sort((a, b) => (b.pinned - a.pinned))
+  if (!coins.find((c) => c.base === base)) coins.unshift({ base })
+  return `<nav class="chips-row" aria-label="Монета">${coins.map((c) =>
+    `<a href="#/${view}/${c.base}" class="${c.base === base ? 'on' : ''}">${esc(c.base)}</a>`).join('')}</nav>`
+}
+function tfBar(withLevels) {
+  return `<nav class="tfs" aria-label="Таймфрейм графіка">${TFS.map(([k]) => `<button class="${k === S.tf ? 'on' : ''}" data-tf="${k}">${k}</button>`).join('')}
+    <span class="sp"></span>
+    ${withLevels ? `<button class="tog ${S.showLv ? 'on' : ''}" data-tog="lv" aria-pressed="${S.showLv}">Рівні</button>` : ''}
+    <button class="tog fcbtn ${S.showFc ? 'on' : ''}" data-tog="fc" aria-pressed="${S.showFc}">Прогноз</button></nav>`
 }
 function fcCell(f) {
   if (!f) return '<span class="muted small">…</span>'
@@ -209,6 +234,16 @@ function fcCell(f) {
   const up = f.direction === 'LONG'
   return `<span class="dir ${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} <b>${pct(f.p_dir)}</b></span>${stars(f.confidence.level)}`
 }
+function priceHead(base, d) {
+  const c = S.cfg.coins.find((x) => x.base === base) || { name: '' }
+  const last = d && d.bars ? d.bars[d.bars.length - 1].c : null
+  return `<div class="coinhead">
+    <h1>${esc(base)}<small>${esc(c.name && c.name !== base ? c.name : 'ф\'ючерс USDT')}</small></h1>
+    <span class="num big"><span id="px">${fmtP(last)}</span>${d && d.chg24 != null ? `<small class="${d.chg24 >= 0 ? 'up' : 'down'}">${sgnPct(d.chg24)} за добу</small>` : ''}</span>
+  </div>`
+}
+
+// ---------------------------------------------------------------- 1. головна: загальний прогноз
 function listView() {
   const coins = [...S.cfg.coins].sort((a, b) => (b.pinned - a.pinned))
   const rows = coins.map((c) => {
@@ -238,26 +273,19 @@ function footer() {
   </footer>`
 }
 
+// ---------------------------------------------------------------- 2. графік з прогнозом
 function coinView(base) {
-  const c = S.cfg.coins.find((x) => x.base === base) || { base, symbol: base + 'USDT', name: base }
   const d = S.data[base]
   const h = TF_HORIZON[S.tf]
   const f = d && d.fc ? d.fc[h] : null
-  const last = d && d.bars ? d.bars[d.bars.length - 1].c : null
-  return `${header()}
-  <div class="coinhead">
-    <a href="#/" class="back" aria-label="Назад до списку">‹</a>
-    <h1>${esc(base)}<small>${esc(c.name || '')}</small></h1>
-    <span class="num big">${fmtP(last)}${d && d.chg24 != null ? `<small class="${d.chg24 >= 0 ? 'up' : 'down'}">${sgnPct(d.chg24)}</small>` : ''}</span>
-  </div>
-  <nav class="tfs" aria-label="Таймфрейм графіка">${TFS.map(([k]) => `<button class="${k === S.tf ? 'on' : ''}" data-tf="${k}">${k}</button>`).join('')}
-    </nav>
-  <nav class="tfs tgs" aria-label="Що показати на графіку">
-    <button class="tog ${S.showLv ? 'on' : ''}" data-tog="lv">Рівні</button>
-    <button class="tog fcbtn ${S.showFc ? 'on' : ''}" data-tog="fc">Прогноз</button></nav>
+  return `${header()}${coinChips(base, 'c')}
+  ${priceHead(base, d)}
+  ${tfBar(true)}
   <div id="chart" class="chart"></div>
-  ${S.showFc ? fcPanel(f, h, last) : ''}
+  ${d && d.error ? `<p class="alert">Не вдалося завантажити ${esc(base)}: ${esc(d.error)}</p>` : ''}
+  ${S.showFc ? fcPanel(f, h) : ''}
   ${d && d.lv ? levelsPanel(d.lv) : ''}
+  <a class="btn wide" href="#/sim/${base}">Моделювання ${esc(base)}</a>
   ${footer()}`
 }
 function fcPanel(f, h, price) {
@@ -295,25 +323,143 @@ function levelsPanel(lv) {
 }
 
 // ---------------------------------------------------------------- графік
+
+// ---------------------------------------------------------------- 3. кабінет моделювання (ф'ючерси)
+function simView(base) {
+  const d = S.data[base]
+  const h = TF_HORIZON[S.tf]
+  const f = d && d.fc ? d.fc[h] : null
+  return `${header()}${coinChips(base, 'sim')}
+  ${priceHead(base, d)}
+  ${tfBar(false)}
+  <div id="chart" class="chart sim-chart"></div>
+  ${S.showFc ? fcStrip(f, h) : ''}
+  ${orderForm(base, f)}
+  <section class="card" id="positions">${positionsHtml()}</section>
+  <section class="card" id="history">${historyHtml()}</section>
+  <p class="foot muted">Віртуальний рахунок зберігається лише в цьому браузері. Правила як на ПК: комісія 0,05% (ліміт 0,02%), проковзування 0,01%, funding кожні 8 год. Стоп, тейк і ліквідація перевіряються по хвилинних свічках, навіть якщо телефон «спав».
+  <button class="linkbtn" id="sim-reset">Почати з 1000 USDT заново</button></p>`
+}
+function fcStrip(f, h) {
+  if (!f) return `<p class="fc-strip muted">Рахую прогноз…</p>`
+  if (!f.direction) return `<p class="fc-strip muted">Прогноз на ${H_LABEL[h]}: ${esc(f.reason)}</p>`
+  const up = f.direction === 'LONG'
+  return `<div class="fc-strip">
+    <span>Прогноз ${H_LABEL[h]}: <b class="${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} ${pct(f.p_dir)}</b> ${stars(f.confidence.level)}</span>
+    <span class="small muted num">межі ${fmtP(f.down_price)} – ${fmtP(f.up_price)}</span>
+  </div>`
+}
+function orderForm(base, f) {
+  const F = S.form
+  const lim = F.type === 'limit'
+  return `<section class="card order" aria-label="Нова угода">
+    <div class="ls"><button data-side="LONG" class="${F.side === 'LONG' ? 'on up' : ''}">▲ LONG</button><button data-side="SHORT" class="${F.side === 'SHORT' ? 'on down' : ''}">▼ SHORT</button></div>
+    <div class="seg"><button data-otype="market" class="${!lim ? 'on' : ''}">Ринковий</button><button data-otype="limit" class="${lim ? 'on' : ''}">Лімітний</button></div>
+    ${lim ? `<label class="fld">Ціна ліміту<span class="fld-row"><input inputmode="decimal" data-f="limit" value="${esc(F.limit)}" placeholder="ціна"><button class="pick ${S.armed === 'limit' ? 'on' : ''}" data-arm="limit" aria-label="Вибрати на графіку">⌖</button></span></label>` : ''}
+    <label class="fld">Маржа, USDT <small class="muted">доступно <span id="avail">${S.sim.balance.toFixed(2)}</span></small>
+      <input inputmode="decimal" data-f="margin" value="${esc(F.margin)}">
+      <span class="chips">${[10, 25, 50, 100].map((p) => `<button data-mpct="${p}">${p}%</button>`).join('')}</span></label>
+    <label class="fld">Плече: <b id="levv">${F.lev}x</b><input type="range" min="1" max="50" data-f="lev" value="${F.lev}"></label>
+    <label class="fld">Стоп-лос <small class="down" id="slp"></small><span class="fld-row"><input inputmode="decimal" data-f="sl" value="${esc(F.sl)}" placeholder="ціна"><button class="pick ${S.armed === 'sl' ? 'on' : ''}" data-arm="sl" aria-label="Вибрати стоп на графіку">⌖</button></span>
+      <span class="chips">${[0.5, 1, 2, 3].map((p) => `<button data-q="sl" data-p="${p}">−${p}%</button>`).join('')}</span></label>
+    <label class="fld">Тейк-профіт <small class="up" id="tpp"></small><span class="fld-row"><input inputmode="decimal" data-f="tp" value="${esc(F.tp)}" placeholder="ціна"><button class="pick ${S.armed === 'tp' ? 'on' : ''}" data-arm="tp" aria-label="Вибрати тейк на графіку">⌖</button></span>
+      <span class="chips">${[0.5, 1, 2, 5].map((p) => `<button data-q="tp" data-p="${p}">+${p}%</button>`).join('')}</span></label>
+    ${f && f.direction ? `<button class="linkbtn" id="from-fc">Стоп і тейк за межами прогнозу (${f.direction === 'LONG' ? 'лонг' : 'шорт'})</button>` : ''}
+    ${S.armed ? `<p class="small warn">Торкнись графіка, щоб вибрати ціну.</p>` : ''}
+    <dl class="sum small" id="sum"></dl>
+    <p class="small down" id="ord-err" role="alert">${esc(S.ordErr || '')}</p>
+    <button class="btn trade ${F.side === 'LONG' ? 'long' : 'short'}" id="submit">${F.side === 'LONG' ? 'Купити / LONG' : 'Продати / SHORT'} ${esc(base)}</button>
+  </section>`
+}
+function curMark(base) {
+  const d = S.data[base]
+  return d && d.bars ? d.bars[d.bars.length - 1].c : null
+}
+function updateSummary() {
+  const el = $('#sum')
+  if (!el) return
+  const F = S.form, base = S.route.base, mark = curMark(base)
+  const ref = F.type === 'limit' && +F.limit > 0 ? +F.limit : mark
+  const notional = (+F.margin || 0) * F.lev
+  const qty = ref ? notional / ref : 0
+  const fee = notional * (F.type === 'limit' ? sim.MAKER : sim.TAKER)
+  const sgn = F.side === 'LONG' ? 1 : -1
+  const risk = +F.sl > 0 && ref ? sgn * (+F.sl - ref) * qty : null
+  const reward = +F.tp > 0 && ref ? sgn * (+F.tp - ref) * qty : null
+  const pctOf = (p) => (+p > 0 && ref ? sgnPct((+p / ref - 1) * 100) : '')
+  $('#slp').textContent = pctOf(F.sl); $('#tpp').textContent = pctOf(F.tp)
+  el.innerHTML = `<div><dt>Обсяг позиції</dt><dd class="num">${notional.toFixed(2)} USDT</dd></div>
+    <div><dt>Ціна ліквідації</dt><dd class="num warn">${ref ? fmtP(sim.liqPrice(F.side, ref, F.lev)) : '—'}</dd></div>
+    <div><dt>Комісія входу</dt><dd class="num">${fee.toFixed(3)} USDT</dd></div>
+    ${risk != null ? `<div><dt>Ризик до стопу</dt><dd class="num down">${risk.toFixed(2)} USDT</dd></div>` : ''}
+    ${reward != null ? `<div><dt>Ціль до тейку</dt><dd class="num up">+${reward.toFixed(2)} USDT</dd></div>` : ''}
+    ${risk && reward ? `<div><dt>Ризик / прибуток</dt><dd class="num">1 : ${Math.abs(reward / risk).toFixed(2)}</dd></div>` : ''}`
+}
+function positionsHtml() {
+  const act = S.sim.positions.filter((p) => p.status === 'open' || p.status === 'pending')
+  const used = act.reduce((a, p) => a + p.margin, 0)
+  const rows = act.map((p) => {
+    const base = p.symbol.replace(/USDT$/, '')
+    const mark = S.marks[p.symbol] || p.lastMark
+    const u = sim.unrealized(p, mark)
+    return `<li class="pos">
+      <div class="pos-top"><a href="#/sim/${base}"><b>${esc(base)}</b></a> <span class="${p.side === 'LONG' ? 'up' : 'down'}">${p.side} ${p.lev}x</span>
+        ${p.status === 'pending' ? '<span class="muted small">ліміт очікує</span>' : `<b class="num ${u && u.pnl >= 0 ? 'up' : 'down'}" id="pnl-${p.id}">${u ? (u.pnl >= 0 ? '+' : '') + u.pnl.toFixed(2) + ' USDT (' + sgnPct(u.roi, 1) + ')' : '…'}</b>`}</div>
+      <dl class="pos-kv small num">
+        <div><dt>${p.status === 'pending' ? 'Ліміт' : 'Вхід'}</dt><dd>${fmtP(p.entry || p.limit)}</dd></div>
+        <div><dt>Ціна</dt><dd id="mk-${p.id}">${fmtP(mark)}</dd></div>
+        <div><dt>Маржа</dt><dd>${p.margin.toFixed(2)}</dd></div>
+        <div><dt>Стоп</dt><dd class="down">${p.sl ? fmtP(p.sl) : '—'}</dd></div>
+        <div><dt>Тейк</dt><dd class="up">${p.tp ? fmtP(p.tp) : '—'}</dd></div>
+        <div><dt>Ліквідація</dt><dd class="warn">${p.liq ? fmtP(p.liq) : '—'}</dd></div>
+      </dl>
+      <div class="pos-act"><button data-edit="sl" data-id="${p.id}">Стоп</button><button data-edit="tp" data-id="${p.id}">Тейк</button>
+        <button data-close="${p.id}" class="danger">${p.status === 'pending' ? 'Скасувати' : 'Закрити'}</button></div>
+    </li>`
+  }).join('')
+  return `<h2>Відкриті позиції <small class="muted">баланс ${S.sim.balance.toFixed(2)} USDT${used ? `, у позиціях ${used.toFixed(2)}` : ''}</small></h2>
+    ${rows ? `<ul class="plist">${rows}</ul>` : '<p class="muted small">Відкритих позицій немає.</p>'}`
+}
+function historyHtml() {
+  const done = S.sim.positions.filter((p) => p.status === 'closed')
+  if (!done.length) return '<h2>Історія</h2><p class="muted small">Тут з\'являться закриті угоди.</p>'
+  const tot = done.reduce((a, p) => a + p.pnl, 0), wins = done.filter((p) => p.pnl > 0).length
+  return `<h2>Історія <small class="muted">${done.length} угод, у плюсі ${wins}, разом <span class="${tot >= 0 ? 'up' : 'down'}">${tot >= 0 ? '+' : ''}${tot.toFixed(2)} USDT</span></small></h2>
+    <ul class="hist small">${done.slice(0, 30).map((p) => `<li><span><b>${esc(p.symbol.replace(/USDT$/, ''))}</b> <span class="${p.side === 'LONG' ? 'up' : 'down'}">${p.side} ${p.lev}x</span> <span class="muted">${esc(p.reason)}, ${hhmm(p.closed)}</span></span>
+      <b class="num ${p.pnl >= 0 ? 'up' : 'down'}">${p.pnl >= 0 ? '+' : ''}${p.pnl.toFixed(2)}</b></li>`).join('')}</ul>`
+}
+function toast(msg) {
+  let t = $('#toast')
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t) }
+  t.textContent = msg; t.className = 'show'
+  clearTimeout(toast._h); toast._h = setTimeout(() => { t.className = '' }, 4000)
+}
+async function simCheck() {
+  const ev = await sim.check(S.sim)
+  if (ev.length) { ev.forEach(toast); if (S.route.view === 'sim') render() }
+}
+
+// ---------------------------------------------------------------- графік
 let chartLib = null
 function loadChartLib() {
   if (chartLib) return chartLib
   chartLib = new Promise((res, rej) => {
     const s = document.createElement('script')
     s.src = 'https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js'
-    s.onload = () => res(window.LightweightCharts); s.onerror = () => rej(new Error('бібліотека графіка не завантажилась'))
+    s.onload = () => res(window.LightweightCharts)
+    s.onerror = () => { chartLib = null; rej(new Error('бібліотека графіка не завантажилась — перевір інтернет')) }
     document.head.appendChild(s)
   })
   return chartLib
 }
-async function drawChart(base) {
+async function drawChart(base, mode) {
   const el = $('#chart')
   const d = S.data[base]
   if (!el) return
   if (!d || !d.bars) { el.innerHTML = '<p class="muted pad">Завантажую свічки…</p>'; return }
   let LW
   try { LW = await loadChartLib() } catch (e) { el.innerHTML = `<p class="muted pad">${esc(e.message)}</p>`; return }
-  if (!$('#chart')) return
+  if ($('#chart') !== el) return
   el.innerHTML = ''
   const mins = TFS.find(([k]) => k === S.tf)[1]
   const bars = resample(d.bars, mins).slice(-300)
@@ -332,69 +478,201 @@ async function drawChart(base) {
     const s = ch.addLineSeries({ color: col, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false })
     s.setData(bars.map((b, i) => (e[i] == null ? null : { time: sec(b.t), value: e[i] })).filter(Boolean))
   }
-  if (S.showLv && d.lv) {
-    for (const x of d.lv.resistance.slice(0, 3)) cs.createPriceLine({ price: x.price, color: 'rgba(239,106,127,.55)', lineWidth: 1, lineStyle: 2, axisLabelVisible: false })
-    for (const x of d.lv.support.slice(0, 3)) cs.createPriceLine({ price: x.price, color: 'rgba(56,199,151,.55)', lineWidth: 1, lineStyle: 2, axisLabelVisible: false })
+  const line = (price, color, title, style = 2) => cs.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: !!title, title: title || '' })
+  if (mode === 'coin' && S.showLv && d.lv) {
+    for (const x of d.lv.resistance.slice(0, 3)) line(x.price, 'rgba(239,106,127,.55)')
+    for (const x of d.lv.support.slice(0, 3)) line(x.price, 'rgba(56,199,151,.55)')
   }
   const f = d.fc ? d.fc[TF_HORIZON[S.tf]] : null
   if (S.showFc && f && f.direction) {
-    cs.createPriceLine({ price: f.up_price, color: '#38c797', lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: `ріст ${pct(f.p_up)}` })
-    cs.createPriceLine({ price: f.down_price, color: '#ef6a7f', lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: `падіння ${pct(f.p_down)}` })
+    line(f.up_price, '#38c797', `ріст ${pct(f.p_up)}`, 0)
+    line(f.down_price, '#ef6a7f', `падіння ${pct(f.p_down)}`, 0)
   }
-  ch.timeScale().setVisibleLogicalRange({ from: bars.length - 90, to: bars.length + 4 })
-  S.chart = ch
+  if (mode === 'sim') {
+    for (const p of S.sim.positions) {
+      if (p.symbol !== base + 'USDT' || (p.status !== 'open' && p.status !== 'pending')) continue
+      line(p.entry || p.limit, '#d6dee8', p.status === 'pending' ? 'ліміт' : 'вхід', 1)
+      if (p.sl) line(p.sl, '#ef6a7f', 'стоп', 1)
+      if (p.tp) line(p.tp, '#38c797', 'тейк', 1)
+      if (p.liq) line(p.liq, '#e6ae4c', 'ліквідація', 3)
+    }
+    ch.subscribeClick((param) => {
+      if (!S.armed || !param.point) return
+      const price = cs.coordinateToPrice(param.point.y)
+      if (!(price > 0)) return
+      S.form[S.armed] = String(+price.toPrecision(6))
+      if (S.armed === 'limit') S.form.type = 'limit'
+      S.armed = null
+      render()
+    })
+  }
+  ch.timeScale().setVisibleLogicalRange({ from: bars.length - (mode === 'sim' ? 70 : 90), to: bars.length + 4 })
+  S.chart = ch; S.series = cs; S.chartMins = mins
+}
+
+// ---------------------------------------------------------------- живі ціни на екранах графіка й моделювання
+async function liveTick() {
+  const v = S.route.view
+  if (document.visibilityState !== 'visible' || (v !== 'coin' && v !== 'sim')) return
+  const base = S.route.base, d = S.data[base]
+  try {
+    if (d && d.bars) {
+      const rows = await getJSON(`${FAPI}/fapi/v1/klines?symbol=${base}USDT&interval=5m&limit=2`)
+      for (const k of rows) {
+        const b = toBar(k), last = d.bars[d.bars.length - 1]
+        if (b.t === last.t) d.bars[d.bars.length - 1] = b
+        else if (b.t > last.t) d.bars.push(b)
+      }
+      const last = d.bars[d.bars.length - 1]
+      const px = $('#px'); if (px) px.textContent = fmtP(last.c)
+      if (S.series && S.chartMins) {
+        const span = S.chartMins * 60000, t0 = Math.floor(last.t / span) * span
+        const agg = d.bars.filter((b) => b.t >= t0)
+        try {
+          S.series.update({ time: Math.floor(t0 / 1000), open: agg[0].o, high: Math.max(...agg.map((b) => b.h)), low: Math.min(...agg.map((b) => b.l)), close: last.c })
+        } catch (e) { /* свічка старша за останню на графіку */ }
+      }
+      S.marks[base + 'USDT'] = last.c
+    }
+    if (v === 'sim') {
+      const syms = [...new Set(S.sim.positions.filter((p) => p.status === 'open').map((p) => p.symbol))].filter((s) => s !== base + 'USDT')
+      await Promise.all(syms.map(async (s) => {
+        const r = await getJSON(`${FAPI}/fapi/v1/premiumIndex?symbol=${s}`).catch(() => null)
+        if (r) S.marks[s] = +r.markPrice
+      }))
+      for (const p of S.sim.positions) {
+        if (p.status !== 'open') continue
+        const u = sim.unrealized(p, S.marks[p.symbol]), el = $('#pnl-' + p.id), mk = $('#mk-' + p.id)
+        if (u && el) { el.textContent = `${u.pnl >= 0 ? '+' : ''}${u.pnl.toFixed(2)} USDT (${sgnPct(u.roi, 1)})`; el.className = `num ${u.pnl >= 0 ? 'up' : 'down'}` }
+        if (mk) mk.textContent = fmtP(S.marks[p.symbol])
+      }
+      updateSummary()
+    }
+  } catch (e) { /* тимчасово без мережі */ }
 }
 
 // ---------------------------------------------------------------- маршрутизація та події
 function parseRoute() {
-  const m = location.hash.match(/^#\/c\/([A-Z0-9]+)/i)
-  S.route = m ? { view: 'coin', base: m[1].toUpperCase() } : { view: 'list' }
+  const m = location.hash.match(/^#\/(c|sim)\/([A-Z0-9]+)/i)
+  S.route = m ? { view: m[1] === 'c' ? 'coin' : 'sim', base: m[2].toUpperCase() } : { view: 'list' }
+  if (S.route.base) S.lastBase = S.route.base
 }
 function render() {
   const root = $('#root')
   const y = window.scrollY
-  if (S.chart) { try { S.chart.remove() } catch (e) { /* вже знищено */ } S.chart = null }
-  if (S.route.view === 'coin') {
-    const d = S.data[S.route.base]
+  if (S.chart) { try { S.chart.remove() } catch (e) { /* вже знищено */ } S.chart = null; S.series = null }
+  const { view, base } = S.route
+  if (view === 'coin' || view === 'sim') {
+    const d = S.data[base]
     if (d && d.bars && !d.lv) d.lv = levels(closedOnly(d.bars).slice(-600))
-    root.innerHTML = coinView(S.route.base)
-    drawChart(S.route.base)
+    root.innerHTML = (view === 'coin' ? coinView(base) : simView(base)) + bottomNav()
+    drawChart(base, view)
+    if (view === 'sim') updateSummary()
   } else {
-    root.innerHTML = listView()
+    root.innerHTML = listView() + bottomNav()
   }
   window.scrollTo(0, y)
+}
+function ensureCoin(base) {
+  if (S.data[base]) return
+  S.data[base] = { loading: true }
+  loadCoin({ symbol: base + 'USDT' }).then((d) => { d.fc = computeForecasts(d); S.data[base] = d; render() })
+    .catch((err) => { S.data[base] = { error: err.message }; render() })
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button')
   if (!b) return
+  const F = S.form
   if (b.id === 'refresh') { refresh(); return }
   if (b.dataset.h) { S.horizon = b.dataset.h; localStorage.setItem('h', S.horizon); render() }
   if (b.dataset.tf) { S.tf = b.dataset.tf; localStorage.setItem('tf', S.tf); render() }
   if (b.dataset.tog === 'fc') { S.showFc = !S.showFc; render() }
   if (b.dataset.tog === 'lv') { S.showLv = !S.showLv; render() }
+  if (b.dataset.side) { F.side = b.dataset.side; S.ordErr = ''; render() }
+  if (b.dataset.otype) { F.type = b.dataset.otype; render() }
+  if (b.dataset.arm) { e.preventDefault(); S.armed = S.armed === b.dataset.arm ? null : b.dataset.arm; render() }
+  if (b.dataset.mpct) { e.preventDefault(); F.margin = String(Math.floor(S.sim.balance * +b.dataset.mpct) / 100); render() }
+  if (b.dataset.q) {
+    e.preventDefault()
+    const mark = curMark(S.route.base), ref = F.type === 'limit' && +F.limit > 0 ? +F.limit : mark
+    if (!ref) return
+    const sgn = F.side === 'LONG' ? 1 : -1, p = +b.dataset.p / 100
+    F[b.dataset.q] = String(+(ref * (1 + (b.dataset.q === 'tp' ? sgn : -sgn) * p)).toPrecision(6))
+    render()
+  }
+  if (b.id === 'from-fc') {
+    const d = S.data[S.route.base], f = d && d.fc ? d.fc[TF_HORIZON[S.tf]] : null
+    if (f && f.direction) {
+      F.side = f.direction
+      F.sl = String(+(f.direction === 'LONG' ? f.down_price : f.up_price).toPrecision(6))
+      F.tp = String(+(f.direction === 'LONG' ? f.up_price : f.down_price).toPrecision(6))
+      render()
+    }
+  }
+  if (b.id === 'submit') {
+    const base = S.route.base, d = S.data[base]
+    const f = d && d.fc ? d.fc[TF_HORIZON[S.tf]] : null
+    try {
+      sim.place(S.sim, { symbol: base + 'USDT', side: F.side, type: F.type, margin: F.margin, lev: F.lev, limit: F.limit, sl: F.sl, tp: F.tp,
+        mark: curMark(base), meta: f && f.direction ? { horizon: TF_HORIZON[S.tf], forecast: f.direction, p_dir: f.p_dir } : null })
+      S.ordErr = ''; F.sl = ''; F.tp = ''; F.limit = ''
+      toast(`${base}: ${F.side === 'LONG' ? 'лонг' : 'шорт'} відкрито`)
+    } catch (err) { S.ordErr = err.message }
+    render()
+  }
+  if (b.dataset.close) {
+    const p = S.sim.positions.find((x) => x.id === +b.dataset.close)
+    if (!p) return
+    const mark = S.marks[p.symbol] || p.lastMark
+    if (p.status === 'open' && !mark) { toast('Ще немає ціни — спробуй за кілька секунд'); return }
+    sim.close(S.sim, p, 'вручну', mark)
+    if (p.status === 'closed') toast(`${p.symbol.replace(/USDT$/, '')}: закрито, ${p.pnl >= 0 ? '+' : ''}${p.pnl.toFixed(2)} USDT`)
+    render()
+  }
+  if (b.dataset.edit) {
+    const p = S.sim.positions.find((x) => x.id === +b.dataset.id)
+    const k = b.dataset.edit
+    const v = prompt(`${k === 'sl' ? 'Стоп-лос' : 'Тейк-профіт'} для ${p.symbol.replace(/USDT$/, '')} (порожньо — прибрати)`, p[k] ?? '')
+    if (v === null) return
+    try { sim.modify(S.sim, p, k, v.trim()) } catch (err) { toast(err.message) }
+    render()
+  }
+  if (b.id === 'sim-reset') {
+    if (confirm('Закрити все й почати з 1000 USDT?')) { S.sim = sim.reset(); render() }
+  }
+})
+document.addEventListener('input', (e) => {
+  const k = e.target.dataset && e.target.dataset.f
+  if (!k) return
+  S.form[k] = k === 'lev' ? +e.target.value : e.target.value.replace(',', '.')
+  if (k === 'lev') { const l = $('#levv'); if (l) l.textContent = S.form.lev + 'x' }
+  updateSummary()
 })
 window.addEventListener('hashchange', () => {
   parseRoute(); window.scrollTo(0, 0)
-  const b = S.route.base
-  if (S.route.view === 'coin' && !S.data[b]) {
-    // монета не з переліку — підвантажуємо окремо
-    loadCoin({ symbol: b + 'USDT' }).then((d) => { d.fc = computeForecasts(d); S.data[b] = d; render() })
-      .catch((err) => { S.data[b] = { error: err.message }; render() })
-  }
+  S.armed = null; S.ordErr = ''
+  if (S.route.base) ensureCoin(S.route.base)
   render()
 })
 document.addEventListener('visibilitychange', () => {
   // телефон «спав» — одразу оновлюємо, бо таймери у фоні браузер зупиняє
-  if (document.visibilityState === 'visible' && S.updated && Date.now() - S.updated > 60000) refresh()
+  if (document.visibilityState !== 'visible') return
+  if (S.updated && Date.now() - S.updated > 60000) refresh()
+  simCheck()
 })
 
 export async function start(ver, appV) {
   S.appV = appV
+  S.sim = sim.load()
   parseRoute()
   if (ver) await applyVersion(ver, true)
   if (!HORIZONS.includes(S.horizon)) S.horizon = '1h'
+  if (!S.lastBase) S.lastBase = (S.cfg.coins[0] || DEFAULT_COINS[0]).base
   render()
   await refresh()
+  if (S.route.base) ensureCoin(S.route.base)
   scheduleRefresh()
   setTimeout(syncLoop, SYNC_EVERY)
+  setInterval(liveTick, 5000)
+  simCheck(); setInterval(simCheck, 30000)
 }
