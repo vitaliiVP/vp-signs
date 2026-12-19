@@ -1,4 +1,4 @@
-// VP Crypto Signs — мобільна версія. Дані бере сам телефон напряму з Binance Futures,
+// Crypto Signs — мобільна версія. Дані бере сам телефон напряму з Binance Futures,
 // модель і перелік монет приходять з ПК (GitHub Pages). Нічого не збирає і не зберігає на сервері.
 import { buildFeatures, FEATURE_VERSION, MIN_BARS } from './features.js?v=781b6f348819'
 import { forecast, HORIZON_BARS, touchProb } from './model.js?v=4c5d821608e1'
@@ -231,7 +231,7 @@ function header() {
   const st = S.err ? 'err' : S.loading ? 'busy' : 'ok'
   const when = S.updated ? hhmm(S.updated) : '…'
   return `<header class="top">
-    <a class="brand" href="#/" aria-label="VP Crypto Signs, на головну"><span class="badge">${MARK}</span>
+    <a class="brand" href="#/" aria-label="Crypto Signs, на головну"><span class="badge">${MARK}</span>
       <span class="bt"><b>Crypto</b><b>Signs</b></span></a>
     <span class="top-r">
       <button class="iconbtn" id="search-open" aria-label="Пошук монети"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
