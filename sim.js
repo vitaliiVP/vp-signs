@@ -85,7 +85,10 @@ export function unrealized(p, mark) {
 }
 
 async function getJSON(url) {
-  const r = await fetch(url)
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 15000)
+  let r
+  try { r = await fetch(url, { signal: ctl.signal }) } finally { clearTimeout(timer) }
   if (!r.ok) throw new Error(r.status)
   return r.json()
 }
