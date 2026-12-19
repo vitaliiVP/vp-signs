@@ -2,7 +2,7 @@
 // модель і перелік монет приходять з ПК (GitHub Pages). Нічого не збирає і не зберігає на сервері.
 import { buildFeatures, FEATURE_VERSION, MIN_BARS } from './features.js?v=781b6f348819'
 import { forecast, HORIZON_BARS } from './model.js?v=a58f5ad82fd2'
-import { levels, ema, resample } from './indicators.js?v=4d2d94cf5357'
+import { levels, ema, rsi, resample, bollinger, vwap, macd } from './indicators.js?v=c9eb83979c92'
 import * as sim from './sim.js?v=2865ee2d8e4f'
 
 const FAPI = 'https://fapi.binance.com'
@@ -17,12 +17,16 @@ const TF_HORIZON = { '5m': '15m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': 
 const STATUS_UA = { validated: 'перевірена на історії', probabilities_only: 'ймовірності відкалібровані, перевага не підтверджена', unvalidated: 'не пройшла перевірку' }
 const DEFAULT_COINS = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP'].map((b) => ({ base: b, symbol: b + 'USDT', name: b, pinned: false }))
 
+function lsGet(k, def) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? def : v } catch (e) { return def } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) { /* приватний режим */ } }
 const S = {
   ver: null, appV: '', cfg: { coins: DEFAULT_COINS, cost_rt: 0.0012 }, models: {},
   horizon: localStorage.getItem('h') || '1h', data: {}, btc: null, err: null, loading: false,
   route: { view: 'list' }, tf: localStorage.getItem('tf') || '15m', showFc: true, showLv: true, chart: null, series: null,
   marks: {}, sim: null, armed: null, ordErr: '', lastBase: null,
   form: { side: 'LONG', type: 'market', margin: '50', lev: 5, limit: '', sl: '', tp: '' },
+  pins: new Set(lsGet('vp-pins', [])), tools: { lv: true, ema: true, bb: false, vwap: false, vol: true, rsi: false, macd: false, ...lsGet('vp-tools', {}) },
+  search: { open: false, q: '', list: null, at: 0 }, charts: [],
 }
 const $ = (sel, el = document) => el.querySelector(sel)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -73,6 +77,20 @@ async function loadCoin(c) {
     ls: ls && ls[0] ? +ls[0].longShortRatio : null,
     chg24: tick ? +tick.priceChangePercent : null,
   }
+}
+
+// ---------------------------------------------------------------- монети: з ПК + закріплені на телефоні
+function allCoins() {
+  const out = S.cfg.coins.map((c) => ({ ...c, pinnedPc: !!c.pinned, pinned: !!c.pinned || S.pins.has(c.base) }))
+  for (const b of S.pins) if (!out.find((c) => c.base === b)) out.push({ base: b, symbol: b + 'USDT', name: '', pinned: true, local: true })
+  return out.sort((a, b) => (b.pinned - a.pinned))
+}
+function togglePin(base) {
+  const pc = S.cfg.coins.find((c) => c.base === base && c.pinned)
+  if (S.pins.has(base)) { S.pins.delete(base); toast(`${base} відкріплено на телефоні`) }
+  else if (pc) { toast(`${base} закріплено на ПК — відкріпити можна в програмі на ПК`); return }
+  else { S.pins.add(base); toast(`${base} закріплено`); ensureCoin(base) }
+  lsSet('vp-pins', [...S.pins])
 }
 
 // ---------------------------------------------------------------- прогноз
@@ -156,7 +174,7 @@ async function refresh() {
   render()
   try {
     S.btc = await loadCoin({ symbol: 'BTCUSDT' })
-    const coins = S.cfg.coins
+    const coins = allCoins()
     for (let i = 0; i < coins.length; i += 3) {
       await Promise.all(coins.slice(i, i + 3).map(async (c) => {
         try {
@@ -165,13 +183,20 @@ async function refresh() {
           S.data[c.base] = d
         } catch (e) { S.data[c.base] = { error: e.message } }
       }))
-      render()
+      renderSoft()
     }
   } catch (e) {
     S.err = 'Binance не відповідає з цього телефона (' + e.message + '). Перевірте інтернет; якщо не допоможе — Binance Futures може бути недоступний у вашій мережі.'
   }
   S.loading = false
   S.updated = Date.now()
+  renderSoft()
+}
+// не перемальовуємо екран, поки людина вводить ціну чи маржу (інакше губиться введене й «стрибає» кнопка)
+function renderSoft() {
+  const a = document.activeElement
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'SELECT')) { S.dirty = true; return }
+  if (S.route.view !== 'list' && S.lastTap && Date.now() - S.lastTap < 1500) { S.dirty = true; return }
   render()
 }
 function scheduleRefresh() {
@@ -201,12 +226,17 @@ function stars(level) {
 
 // ---------------------------------------------------------------- екрани
 // ---------------------------------------------------------------- спільні елементи екранів
+const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="vs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9fae"/><stop offset=".5" stop-color="#f0566e"/><stop offset="1" stop-color="#c23651"/></linearGradient><linearGradient id="vl" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#14905f"/><stop offset=".55" stop-color="#2ccb92"/><stop offset="1" stop-color="#9bf9d6"/></linearGradient></defs><polygon points="7.40,12.60 19.00,12.60 32.74,41.89 43.68,23.42 37.59,19.81 54.83,14.92 58.81,32.39 52.72,28.78 31.66,64.31" fill="#06090d" stroke="#06090d" stroke-width="2.6" stroke-linejoin="round" opacity=".85"/><polygon points="7.40,12.60 19.00,12.60 32.74,41.89 31.66,64.31" fill="#6d1627" stroke="#6d1627" stroke-width="1" stroke-linejoin="round"/><polygon points="31.66,64.31 32.74,41.89 43.68,23.42 37.59,19.81 54.83,14.92 58.81,32.39 52.72,28.78" fill="#0c5a3d" stroke="#0c5a3d" stroke-width="1" stroke-linejoin="round"/><polygon points="5.70,10.00 17.30,10.00 31.04,39.29 41.98,20.82 35.89,17.21 53.13,12.32 57.11,29.79 51.02,26.18 29.96,61.71" fill="none" stroke="#070b10" stroke-width="2.6" stroke-linejoin="round"/><polygon points="5.70,10.00 17.30,10.00 31.04,39.29 29.96,61.71" fill="url(#vs)"/><polygon points="29.96,61.71 31.04,39.29 41.98,20.82 35.89,17.21 53.13,12.32 57.11,29.79 51.02,26.18" fill="url(#vl)"/><polyline points="5.70,10.00 17.30,10.00" fill="none" stroke="#ffd3da" stroke-width="1.1" stroke-linecap="round" opacity=".9"/><polyline points="5.70,10.00 29.96,61.71" fill="none" stroke="#ffc2cc" stroke-width="1" opacity=".55"/><polyline points="57.11,29.79 53.13,12.32" fill="none" stroke="#e6fff5" stroke-width="1.1" stroke-linecap="round" opacity=".85"/><polyline points="31.04,39.29 41.98,20.82 35.89,17.21" fill="none" stroke="#e6fff5" stroke-width=".9" stroke-linejoin="round" opacity=".45"/></svg>`
 function header() {
   const st = S.err ? 'err' : S.loading ? 'busy' : 'ok'
   const when = S.updated ? hhmm(S.updated) : '…'
   return `<header class="top">
-    <a class="brand" href="#/"><span class="v">V</span><span class="bt"><b>Crypto</b><b>Signs</b></span></a>
-    <button class="sync ${st}" id="refresh" aria-label="Оновити дані"><i></i>${S.loading ? 'оновлення…' : 'дані ' + when}</button>
+    <a class="brand" href="#/" aria-label="VP Crypto Signs, на головну"><span class="badge">${MARK}</span>
+      <span class="vp">VP</span><span class="bt"><b>Crypto</b><b>Signs</b></span></a>
+    <span class="top-r">
+      <button class="iconbtn" id="search-open" aria-label="Пошук монети"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
+      <button class="sync ${st}" id="refresh" aria-label="Оновити дані"><i></i>${S.loading ? 'оновлення…' : when}</button>
+    </span>
   </header>`
 }
 function bottomNav() {
@@ -223,16 +253,26 @@ function horizonBar() {
     `<button class="${h === S.horizon ? 'on' : ''}" data-h="${h}" ${S.ver && S.ver.models && !S.ver.models[h] ? 'disabled' : ''}>${H_LABEL[h]}</button>`).join('')}</nav>`
 }
 function coinChips(base, view) {
-  const coins = [...S.cfg.coins].sort((a, b) => (b.pinned - a.pinned))
+  const coins = allCoins()
   if (!coins.find((c) => c.base === base)) coins.unshift({ base })
   return `<nav class="chips-row" aria-label="Монета">${coins.map((c) =>
-    `<a href="#/${view}/${c.base}" class="${c.base === base ? 'on' : ''}">${esc(c.base)}</a>`).join('')}</nav>`
+    `<a href="#/${view}/${c.base}" class="${c.base === base ? 'on' : ''}">${c.pinned ? '<i class="pin">★</i>' : ''}${esc(c.base)}</a>`).join('')}</nav>`
 }
-function tfBar(withLevels) {
+function tfBar() {
   return `<nav class="tfs" aria-label="Таймфрейм графіка">${TFS.map(([k]) => `<button class="${k === S.tf ? 'on' : ''}" data-tf="${k}">${k}</button>`).join('')}
     <span class="sp"></span>
-    ${withLevels ? `<button class="tog ${S.showLv ? 'on' : ''}" data-tog="lv" aria-pressed="${S.showLv}">Рівні</button>` : ''}
     <button class="tog fcbtn ${S.showFc ? 'on' : ''}" data-tog="fc" aria-pressed="${S.showFc}">Прогноз</button></nav>`
+}
+const TOOLS = [['lv', 'Рівні'], ['ema', 'EMA'], ['bb', 'BB'], ['vwap', 'VWAP'], ['vol', 'Обсяг'], ['rsi', 'RSI'], ['macd', 'MACD']]
+function chartBlock(cls = '') {
+  return `<div class="chart-wrap ${cls}">
+    <div id="chart" class="chart"></div>
+    ${S.tools.vol ? '<div class="pane"><span>Обсяг</span><div id="pane-vol"></div></div>' : ''}
+    ${S.tools.rsi ? '<div class="pane"><span>RSI 14</span><div id="pane-rsi"></div></div>' : ''}
+    ${S.tools.macd ? '<div class="pane"><span>MACD</span><div id="pane-macd"></div></div>' : ''}
+  </div>
+  <nav class="tools" aria-label="Інструменти графіка">${TOOLS.map(([k, l]) =>
+    `<button class="${S.tools[k] ? 'on' : ''}" data-tool="${k}" aria-pressed="${!!S.tools[k]}">${l}</button>`).join('')}</nav>`
 }
 function fcCell(f) {
   if (!f) return '<span class="muted small">…</span>'
@@ -240,32 +280,72 @@ function fcCell(f) {
   const up = f.direction === 'LONG'
   return `<span class="dir ${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} <b>${pct(f.p_dir)}</b></span>${stars(f.confidence.level)}`
 }
+function starBtn(base) {
+  const c = allCoins().find((x) => x.base === base)
+  const on = c && c.pinned
+  return `<button class="star ${on ? 'on' : ''}" data-pin="${esc(base)}" aria-pressed="${!!on}" aria-label="${on ? 'Відкріпити' : 'Закріпити'} ${esc(base)}">${on ? '★' : '☆'}</button>`
+}
 function priceHead(base, d) {
-  const c = S.cfg.coins.find((x) => x.base === base) || { name: '' }
+  const c = allCoins().find((x) => x.base === base) || { name: '' }
   const last = d && d.bars ? d.bars[d.bars.length - 1].c : null
   return `<div class="coinhead">
+    ${starBtn(base)}
     <h1>${esc(base)}<small>${esc(c.name && c.name !== base ? c.name : 'ф\'ючерс USDT')}</small></h1>
     <span class="num big"><span id="px">${fmtP(last)}</span>${d && d.chg24 != null ? `<small class="${d.chg24 >= 0 ? 'up' : 'down'}">${sgnPct(d.chg24)} за добу</small>` : ''}</span>
   </div>`
 }
 
+// ---------------------------------------------------------------- пошук монети (у всіх трьох розділах)
+async function loadSymbols() {
+  if (S.search.list && Date.now() - S.search.at < 60000) return
+  try {
+    const rows = await getJSON(`${FAPI}/fapi/v1/ticker/24hr`, null, 20000)
+    S.search.list = rows.filter((r) => /^[A-Z0-9]+USDT$/.test(r.symbol))
+      .map((r) => ({ base: r.symbol.replace(/USDT$/, ''), price: +r.lastPrice, chg: +r.priceChangePercent, qv: +r.quoteVolume }))
+      .sort((a, b) => b.qv - a.qv)
+    S.search.at = Date.now()
+  } catch (e) { S.search.err = 'Не вдалося отримати список монет: ' + e.message }
+}
+function searchResults() {
+  const q = S.search.q.trim().toUpperCase()
+  const list = S.search.list || []
+  const res = (q ? list.filter((r) => r.base.includes(q)).sort((a, b) => (b.base.startsWith(q) - a.base.startsWith(q)) || b.qv - a.qv) : list).slice(0, 60)
+  if (!S.search.list) return `<p class="muted pad">${esc(S.search.err || 'Завантажую список ф\'ючерсів Binance…')}</p>`
+  if (!res.length) return `<p class="muted pad">Нічого не знайдено за «${esc(q)}».</p>`
+  const view = S.route.view === 'sim' ? 'sim' : 'c'
+  return `<ul class="sres">${res.map((r) => `<li>
+      ${starBtn(r.base)}
+      <a href="#/${view}/${r.base}" data-close-search="1"><b>${esc(r.base)}</b><span class="num">${fmtP(r.price)}</span><small class="${r.chg >= 0 ? 'up' : 'down'}">${sgnPct(r.chg)}</small></a>
+    </li>`).join('')}</ul>`
+}
+function searchOverlay() {
+  if (!S.search.open) return ''
+  return `<div class="search" role="dialog" aria-label="Пошук монети">
+    <div class="search-top"><input id="search-q" type="search" inputmode="search" autocomplete="off" placeholder="Назва монети, напр. EDEN" value="${esc(S.search.q)}">
+      <button class="linkbtn" id="search-close">Закрити</button></div>
+    <div id="search-res">${searchResults()}</div>
+  </div>`
+}
+
 // ---------------------------------------------------------------- 1. головна: загальний прогноз
 function listView() {
-  const coins = [...S.cfg.coins].sort((a, b) => (b.pinned - a.pinned))
-  const rows = coins.map((c) => {
+  const rows = allCoins().map((c) => {
     const d = S.data[c.base]
     const last = d && d.bars ? d.bars[d.bars.length - 1].c : null
     const f = d && d.fc ? d.fc[S.horizon] : null
-    return `<a class="row" href="#/c/${c.base}">
-      <span class="coin">${c.pinned ? '<i class="pin" title="закріплена на ПК">●</i>' : ''}<b>${esc(c.base)}</b><small>${esc(c.name || '')}</small></span>
+    return `<div class="row">
+      ${starBtn(c.base)}
+      <a class="row-link" href="#/c/${c.base}">
+      <span class="coin"><b>${esc(c.base)}</b><small>${esc(c.name && c.name !== c.base ? c.name : '')}</small></span>
       <span class="px num">${d && d.error ? '<span class="down small">помилка</span>' : fmtP(last)}
         ${d && d.chg24 != null ? `<small class="${d.chg24 >= 0 ? 'up' : 'down'}">${sgnPct(d.chg24)}</small>` : ''}</span>
       <span class="fc">${fcCell(f)}</span>
-    </a>`
+    </a></div>`
   }).join('')
   return `${header()}${horizonBar()}
     ${S.err ? `<p class="alert">${esc(S.err)}</p>` : ''}
     <main class="list">${rows}</main>
+    <p class="hint muted small">★ — закріплені монети (з ПК і з телефона). Інші монети — через пошук угорі.</p>
     ${footer()}`
 }
 function footer() {
@@ -286,8 +366,8 @@ function coinView(base) {
   const f = d && d.fc ? d.fc[h] : null
   return `${header()}${coinChips(base, 'c')}
   ${priceHead(base, d)}
-  ${tfBar(true)}
-  <div id="chart" class="chart"></div>
+  ${tfBar()}
+  ${chartBlock()}
   ${d && d.error ? `<p class="alert">Не вдалося завантажити ${esc(base)}: ${esc(d.error)}</p>` : ''}
   ${S.showFc ? fcPanel(f, h) : ''}
   ${d && d.lv ? levelsPanel(d.lv) : ''}
@@ -337,8 +417,8 @@ function simView(base) {
   const f = d && d.fc ? d.fc[h] : null
   return `${header()}${coinChips(base, 'sim')}
   ${priceHead(base, d)}
-  ${tfBar(false)}
-  <div id="chart" class="chart sim-chart"></div>
+  ${tfBar()}
+  ${chartBlock('sim-chart')}
   ${S.showFc ? fcStrip(f, h) : ''}
   ${orderForm(base, f)}
   <section class="card" id="positions">${positionsHtml()}</section>
@@ -472,6 +552,12 @@ function loadChartLib() {
   })
   return chartLib
 }
+const CHART_OPTS = {
+  autoSize: true, layout: { background: { color: '#141c25' }, textColor: '#8596a8', fontSize: 11 },
+  grid: { vertLines: { color: '#1c2733' }, horzLines: { color: '#1c2733' } },
+  rightPriceScale: { borderColor: '#273443', minimumWidth: 64 }, timeScale: { borderColor: '#273443', timeVisible: true, rightOffset: 4 },
+  localization: { locale: 'uk-UA' }, crosshair: { mode: 0 },
+}
 async function drawChart(base, mode) {
   const el = $('#chart')
   const d = S.data[base]
@@ -484,22 +570,22 @@ async function drawChart(base, mode) {
   const mins = TFS.find(([k]) => k === S.tf)[1]
   const bars = resample(d.bars, mins).slice(-300)
   const sec = (t) => Math.floor(t / 1000)
-  const ch = LW.createChart(el, {
-    autoSize: true, layout: { background: { color: '#141c25' }, textColor: '#8596a8', fontSize: 11 },
-    grid: { vertLines: { color: '#1c2733' }, horzLines: { color: '#1c2733' } },
-    rightPriceScale: { borderColor: '#273443' }, timeScale: { borderColor: '#273443', timeVisible: true, rightOffset: 4 },
-    localization: { locale: 'uk-UA', priceFormatter: fmtP }, crosshair: { mode: 0 },
-  })
+  const T = S.tools
+  const ch = LW.createChart(el, { ...CHART_OPTS, localization: { locale: 'uk-UA', priceFormatter: fmtP } })
   const cs = ch.addCandlestickSeries({ upColor: '#38c797', downColor: '#ef6a7f', borderVisible: false, wickUpColor: '#38c797', wickDownColor: '#ef6a7f' })
   cs.setData(bars.map((b) => ({ time: sec(b.t), open: b.o, high: b.h, low: b.l, close: b.c })))
   const closes = bars.map((b) => b.c)
-  for (const [n, col] of [[25, '#e6ae4c'], [99, '#6aaee8']]) {
-    const e = ema(closes, n)
-    const s = ch.addLineSeries({ color: col, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false })
-    s.setData(bars.map((b, i) => (e[i] == null ? null : { time: sec(b.t), value: e[i] })).filter(Boolean))
+  const series = (chart, arr, color, width = 1, extra = {}) => {
+    const sr = chart.addLineSeries({ color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra })
+    sr.setData(bars.map((b, i) => (arr[i] == null || !isFinite(arr[i]) ? null : { time: sec(b.t), value: arr[i] })).filter(Boolean))
+    return sr
   }
+  // ті самі інструменти й кольори, що в програмі на ПК
+  if (T.ema) { series(ch, ema(closes, 7), '#e6ae4c'); series(ch, ema(closes, 25), '#6aaee8'); series(ch, ema(closes, 99), '#b58be0') }
+  if (T.bb) { const bb = bollinger(closes); series(ch, bb.up, '#5d7189', 1, { lineStyle: 2 }); series(ch, bb.mid, '#5d7189', 1, { lineStyle: 1 }); series(ch, bb.lo, '#5d7189', 1, { lineStyle: 2 }) }
+  if (T.vwap) series(ch, vwap(bars), '#d98fb0')
   const line = (price, color, title, style = 2) => cs.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: !!title, title: title || '' })
-  if (mode === 'coin' && S.showLv && d.lv) {
+  if (T.lv && d.lv) {
     for (const x of d.lv.resistance.slice(0, 3)) line(x.price, 'rgba(239,106,127,.55)')
     for (const x of d.lv.support.slice(0, 3)) line(x.price, 'rgba(56,199,151,.55)')
   }
@@ -526,8 +612,39 @@ async function drawChart(base, mode) {
       render()
     })
   }
-  ch.timeScale().setVisibleLogicalRange({ from: bars.length - (mode === 'sim' ? 70 : 90), to: bars.length + 4 })
-  S.chart = ch; S.series = cs; S.chartMins = mins
+  // нижні панелі: обсяг, RSI, MACD — окремі графіки, синхронізовані за часом з основним
+  const panes = []
+  const pane = (id) => {
+    const box = $('#' + id)
+    if (!box) return null
+    const pc = LW.createChart(box, { ...CHART_OPTS, layout: { ...CHART_OPTS.layout, attributionLogo: false }, timeScale: { ...CHART_OPTS.timeScale, visible: false }, handleScale: false, handleScroll: false })
+    panes.push(pc)
+    return pc
+  }
+  const pv = T.vol && pane('pane-vol')
+  if (pv) {
+    const h = pv.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } })
+    h.setData(bars.map((b) => ({ time: sec(b.t), value: b.v, color: b.c >= b.o ? 'rgba(56,199,151,.5)' : 'rgba(239,106,127,.5)' })))
+    S.volSeries = h
+  }
+  const pr = T.rsi && pane('pane-rsi')
+  if (pr) {
+    const r = series(pr, rsi(closes, 14), '#6aaee8', 1.5, { lastValueVisible: true })
+    r.createPriceLine({ price: 70, color: '#5d7189', lineStyle: 2, lineWidth: 1, axisLabelVisible: false })
+    r.createPriceLine({ price: 30, color: '#5d7189', lineStyle: 2, lineWidth: 1, axisLabelVisible: false })
+  }
+  const pm = T.macd && pane('pane-macd')
+  if (pm) {
+    const m = macd(closes)
+    const hs = pm.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false })
+    hs.setData(bars.map((b, i) => (m.hist[i] == null ? null : { time: sec(b.t), value: m.hist[i], color: m.hist[i] >= 0 ? 'rgba(56,199,151,.55)' : 'rgba(239,106,127,.55)' })).filter(Boolean))
+    series(pm, m.line, '#6aaee8', 1.3); series(pm, m.sig, '#e6ae4c', 1.3)
+  }
+  const range = { from: bars.length - (mode === 'sim' ? 70 : 90), to: bars.length + 4 }
+  ch.timeScale().setVisibleLogicalRange(range)
+  for (const pc of panes) pc.timeScale().setVisibleLogicalRange(range)
+  ch.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r) for (const pc of panes) pc.timeScale().setVisibleLogicalRange(r) })
+  S.chart = ch; S.series = cs; S.chartMins = mins; S.charts = panes
 }
 
 // ---------------------------------------------------------------- живі ціни на екранах графіка й моделювання
@@ -550,6 +667,7 @@ async function liveTick() {
         const agg = d.bars.filter((b) => b.t >= t0)
         try {
           S.series.update({ time: Math.floor(t0 / 1000), open: agg[0].o, high: Math.max(...agg.map((b) => b.h)), low: Math.min(...agg.map((b) => b.l)), close: last.c })
+          if (S.volSeries) S.volSeries.update({ time: Math.floor(t0 / 1000), value: agg.reduce((x, b) => x + b.v, 0), color: last.c >= agg[0].o ? 'rgba(56,199,151,.5)' : 'rgba(239,106,127,.5)' })
         } catch (e) { /* свічка старша за останню на графіку */ }
       }
       if (!S.marks[base + 'USDT']) S.marks[base + 'USDT'] = last.c
@@ -581,6 +699,8 @@ function render() {
   const root = $('#root')
   const y = window.scrollY
   if (S.chart) { try { S.chart.remove() } catch (e) { /* вже знищено */ } S.chart = null; S.series = null }
+  for (const c of S.charts) { try { c.remove() } catch (e) { /* вже знищено */ } }
+  S.charts = []; S.volSeries = null; S.dirty = false
   const { view, base } = S.route
   if (view === 'coin' || view === 'sim') {
     const d = S.data[base]
@@ -591,8 +711,13 @@ function render() {
   } else {
     root.innerHTML = listView() + bottomNav()
   }
-  window.scrollTo(0, y)
+  if (S.search.open) {
+    root.insertAdjacentHTML('beforeend', searchOverlay())
+    const q = $('#search-q')
+    if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length) }
+  } else window.scrollTo(0, y)
 }
+function closeSearch() { S.search.open = false; S.search.q = ''; document.body.classList.remove('noscroll') }
 function ensureCoin(base) {
   if (S.data[base]) return
   S.data[base] = { loading: true }
@@ -600,8 +725,24 @@ function ensureCoin(base) {
     .catch((err) => { S.data[base] = { error: err.message }; render() })
 }
 document.addEventListener('click', (e) => {
+  S.lastTap = Date.now()
+  const a = e.target.closest('a[data-close-search]')
+  if (a) { closeSearch(); return }
   const b = e.target.closest('button')
   if (!b) return
+  if (b.id === 'search-open') {
+    S.search.open = true; document.body.classList.add('noscroll'); render()
+    loadSymbols().then(() => { const r = $('#search-res'); if (r) r.innerHTML = searchResults() })
+    return
+  }
+  if (b.id === 'search-close') { closeSearch(); render(); return }
+  if (b.dataset.pin) {
+    e.preventDefault(); e.stopPropagation()
+    togglePin(b.dataset.pin)
+    if (S.search.open) { const r = $('#search-res'); if (r) r.innerHTML = searchResults() } else render()
+    return
+  }
+  if (b.dataset.tool) { S.tools[b.dataset.tool] = !S.tools[b.dataset.tool]; lsSet('vp-tools', S.tools); render(); return }
   const F = S.form
   if (b.id === 'refresh') { refresh(); return }
   if (b.dataset.h) { S.horizon = b.dataset.h; localStorage.setItem('h', S.horizon); render() }
@@ -659,14 +800,27 @@ document.addEventListener('click', (e) => {
   }
 })
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'search-q') {
+    S.search.q = e.target.value
+    const r = $('#search-res'); if (r) r.innerHTML = searchResults()
+    return
+  }
   const k = e.target.dataset && e.target.dataset.f
   if (!k) return
   S.form[k] = k === 'lev' ? +e.target.value : e.target.value.replace(',', '.')
   if (k === 'lev') { const l = $('#levv'); if (l) l.textContent = S.form.lev + 'x' }
   updateSummary()
 })
+document.addEventListener('focusout', () => {
+  // відкладене оновлення екрана, якщо дані прийшли, поки людина вводила число
+  setTimeout(() => {
+    const a = document.activeElement
+    if (S.dirty && !(a && (a.tagName === 'INPUT' || a.tagName === 'SELECT'))) render()
+  }, 1600)
+})
 window.addEventListener('hashchange', () => {
   parseRoute(); window.scrollTo(0, 0)
+  if (S.search.open) closeSearch()
   S.armed = null; S.ordErr = ''
   if (S.route.base) ensureCoin(S.route.base)
   render()
