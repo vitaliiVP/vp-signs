@@ -27,6 +27,7 @@ const S = {
   form: { side: 'LONG', type: 'market', margin: '50', lev: 5, limit: '', sl: '', tp: '' },
   pins: new Set(lsGet('vp-pins', [])), tools: { lv: true, ema: true, bb: false, vwap: false, vol: true, rsi: false, macd: false, ...lsGet('vp-tools', {}) },
   search: { open: false, q: '', list: null, at: 0 }, charts: [],
+  listSort: lsGet('vp-sort', { key: 'fc', dir: -1 }), listFilter: lsGet('vp-filter', 'all'), showFilters: false,
 }
 const $ = (sel, el = document) => el.querySelector(sel)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -212,6 +213,8 @@ function fmtP(x) {
   return x.toLocaleString('uk-UA', { minimumFractionDigits: d, maximumFractionDigits: d })
 }
 const pct = (x, d = 0) => (x * 100).toFixed(d) + '%'
+/** Ріст : падіння у пропорції (разом 100%) — серед випадків, коли ціна дійде до однієї з меж. */
+const split = (f) => { const s = f.p_up + f.p_down; return s > 0 ? { up: f.p_up / s, down: f.p_down / s } : { up: 0.5, down: 0.5 } }
 const sgnPct = (x, d = 2) => (x > 0 ? '+' : '') + x.toFixed(d) + '%'
 function fmtDate(x) {
   const d = typeof x === 'number' ? new Date(x < 1e12 ? x * 1000 : x) : new Date(x)
@@ -328,24 +331,61 @@ function searchOverlay() {
 }
 
 // ---------------------------------------------------------------- 1. головна: загальний прогноз
+const STARS_N = { low: 1, medium: 2, high: 3 }
+const SORTS = { coin: 'Монета', mcap: 'Капіт.', price: 'Ціна', fc: 'Прогноз' }
+const FILTERS = [['all', 'Усі'], ['pinned', '★ Закріплені'], ['stars2', 'Від ★★'], ['up', '▲ Ріст'], ['down', '▼ Падіння']]
+function fmtCap(x) {
+  if (!(x > 0)) return '—'
+  const f = (v, u) => `${v.toLocaleString('uk-UA', { maximumFractionDigits: v < 10 ? 1 : 0 })} ${u}`
+  if (x >= 1e12) return f(x / 1e12, 'трлн')
+  if (x >= 1e9) return f(x / 1e9, 'млрд')
+  if (x >= 1e6) return f(x / 1e6, 'млн')
+  return f(x / 1e3, 'тис')
+}
+function coinMcap(c) { return c.mcap || (S.cfg.mcaps || {})[c.base] || null }
+function fcScore(f) {
+  if (!f || !f.direction) return -1
+  return (STARS_N[f.confidence.level] || 0) * 10 + f.p_dir
+}
 function listView() {
-  const rows = allCoins().map((c) => {
+  const sort = S.listSort, filt = S.listFilter
+  let coins = allCoins().map((c) => {
     const d = S.data[c.base]
+    return { c, d, f: d && d.fc ? d.fc[S.horizon] : null, mcap: coinMcap(c) }
+  })
+  coins = coins.filter(({ c, f }) => filt === 'all' || (filt === 'pinned' && c.pinned) ||
+    (filt === 'stars2' && f && f.direction && (STARS_N[f.confidence.level] || 0) >= 2) ||
+    (filt === 'up' && f && f.direction === 'LONG') || (filt === 'down' && f && f.direction === 'SHORT'))
+  const val = {
+    coin: (x) => x.c.base, mcap: (x) => x.mcap || 0,
+    price: (x) => (x.d && x.d.chg24 != null ? x.d.chg24 : -1e9), fc: (x) => fcScore(x.f),
+  }[sort.key]
+  // закріплені завжди вгорі, далі — за вибраною колонкою
+  coins.sort((x, y) => (y.c.pinned - x.c.pinned) || (sort.key === 'coin'
+    ? sort.dir * String(val(x)).localeCompare(String(val(y))) : sort.dir * (val(x) - val(y))))
+  const rows = coins.map(({ c, d, f, mcap }) => {
     const last = d && d.bars ? d.bars[d.bars.length - 1].c : null
-    const f = d && d.fc ? d.fc[S.horizon] : null
     return `<div class="row">
       ${starBtn(c.base)}
       <a class="row-link" href="#/c/${c.base}">
       <span class="coin"><b>${esc(c.base)}</b><small>${esc(c.name && c.name !== c.base ? c.name : '')}</small></span>
+      <span class="cap num">${fmtCap(mcap)}</span>
       <span class="px num">${d && d.error ? '<span class="down small">помилка</span>' : fmtP(last)}
         ${d && d.chg24 != null ? `<small class="${d.chg24 >= 0 ? 'up' : 'down'}">${sgnPct(d.chg24)}</small>` : ''}</span>
       <span class="fc">${fcCell(f)}</span>
     </a></div>`
   }).join('')
+  const th = (k, cls = '') => `<button class="th ${cls} ${sort.key === k ? 'on' : ''}" data-sort="${k}" aria-label="Сортувати за: ${SORTS[k]}">${SORTS[k]}${sort.key === k ? (sort.dir < 0 ? ' ↓' : ' ↑') : ''}</button>`
   return `${header()}${horizonBar()}
     ${S.err ? `<p class="alert">${esc(S.err)}</p>` : ''}
-    <main class="list">${rows}</main>
-    <p class="hint muted small">★ — закріплені монети (з ПК і з телефона). Інші монети — через пошук угорі.</p>
+    <div class="thead">
+      <span></span>${th('coin', 'l')}${th('mcap')}${th('price')}
+      <span></span>${th('fc', 'l fcth')}
+      <button class="th filt ${filt !== 'all' || S.showFilters ? 'on' : ''}" id="filters" aria-label="Фільтр${filt !== 'all' ? ' (увімкнено)' : ''}" aria-expanded="${!!S.showFilters}"><svg viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></svg>${filt !== 'all' ? '<i></i>' : ''}</button>
+    </div>
+    ${S.showFilters ? `<nav class="filters" aria-label="Фільтр монет">${FILTERS.map(([k, l]) => `<button class="${filt === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</nav>` : ''}
+    <main class="list">${rows || '<p class="muted pad">За цим фільтром монет немає.</p>'}</main>
+    <p class="hint muted small">★ — закріплені монети (з ПК і з телефона), вони завжди вгорі. Інші монети — через пошук угорі.</p>
     ${footer()}`
 }
 function footer() {
@@ -383,9 +423,10 @@ function fcPanel(f, h, price) {
   return `<section class="card fc-card">
     <div class="fc-top"><h2>Прогноз на ${H_LABEL[h]}</h2>${stars(f.confidence.level)}</div>
     <p class="fc-dir ${up ? 'up' : 'down'}">${up ? '▲ Ймовірніше ріст' : '▼ Ймовірніше падіння'} <b>${pct(f.p_dir)}</b></p>
-    <div class="pbar" role="img" aria-label="падіння ${pct(f.p_down)}, бічний рух ${pct(f.p_flat)}, ріст ${pct(f.p_up)}">
-      <i class="d" style="flex:${f.p_down}"></i><i class="f" style="flex:${f.p_flat}"></i><i class="u" style="flex:${f.p_up}"></i></div>
-    <div class="plab small"><span class="down">падіння ${pct(f.p_down)}</span><span class="muted">бічний ${pct(f.p_flat)}</span><span class="up">ріст ${pct(f.p_up)}</span></div>
+    <div class="pbar" role="img" aria-label="падіння ${pct(split(f).down)}, ріст ${pct(split(f).up)}">
+      <i class="d" style="flex:${split(f).down}"></i><i class="u" style="flex:${split(f).up}"></i></div>
+    <div class="plab small"><span class="down">падіння ${pct(split(f).down)}</span><span class="up">ріст ${pct(split(f).up)}</span></div>
+    <p class="small muted">Співвідношення — якщо ціна за ${H_LABEL[h]} дійде до однієї з меж. Імовірність, що не дійде до жодної: ${pct(f.p_flat)}.</p>
     <dl class="kv">
       <dt>Межа росту</dt><dd class="num up">${fmtP(f.up_price)} <small>+${(f.barrier * 100).toFixed(2)}%</small></dd>
       <dt>Межа падіння</dt><dd class="num down">${fmtP(f.down_price)} <small>−${(f.barrier * 100).toFixed(2)}%</small></dd>
@@ -611,8 +652,8 @@ async function drawChart(base, mode) {
   }
   const f = d.fc ? d.fc[TF_HORIZON[S.tf]] : null
   if (S.showFc && f && f.direction) {
-    line(f.up_price, '#38c797', `ріст ${pct(f.p_up)}`, 0)
-    line(f.down_price, '#ef6a7f', `падіння ${pct(f.p_down)}`, 0)
+    line(f.up_price, '#38c797', `ріст ${pct(split(f).up)}`, 0)
+    line(f.down_price, '#ef6a7f', `падіння ${pct(split(f).down)}`, 0)
     if (f.range) { line(f.range.high, 'rgba(180,200,220,.6)', 'межа 80%', 2); line(f.range.low, 'rgba(180,200,220,.6)', 'межа 80%', 2) }
   }
   if (mode === 'sim') {
@@ -763,6 +804,13 @@ document.addEventListener('click', (e) => {
     if (S.search.open) { const r = $('#search-res'); if (r) r.innerHTML = searchResults() } else render()
     return
   }
+  if (b.dataset.sort) {
+    const k = b.dataset.sort
+    S.listSort = S.listSort.key === k ? { key: k, dir: -S.listSort.dir } : { key: k, dir: k === 'coin' ? 1 : -1 }
+    lsSet('vp-sort', S.listSort); render(); return
+  }
+  if (b.id === 'filters') { S.showFilters = !S.showFilters; render(); return }
+  if (b.dataset.filter) { S.listFilter = b.dataset.filter; lsSet('vp-filter', S.listFilter); render(); return }
   if (b.dataset.tool) { S.tools[b.dataset.tool] = !S.tools[b.dataset.tool]; lsSet('vp-tools', S.tools); render(); return }
   const F = S.form
   if (b.id === 'refresh') { refresh(); return }
