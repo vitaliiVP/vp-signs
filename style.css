@@ -1,3 +1,4 @@
+@font-face { font-family: 'Montserrat Logo'; src: url('montserrat-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
 :root {
   --bg: #0e141b; --panel: #141c25; --panel-2: #1a2430; --line: #273443; --line-soft: #1c2733;
   --text: #d6dee8; --muted: #8596a8; --up: #38c797; --down: #ef6a7f; --amber: #e6ae4c; --blue: #6aaee8;
@@ -28,9 +29,9 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   filter: drop-shadow(0 1px 0 #0b3a2a) drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
 .brand .bt { display: flex; flex-direction: column; line-height: 1.02; font-size: 17px; font-weight: 800; letter-spacing: .03em; }
 /* «Crypto Signs»: білі літери без контуру, з легкою тінню; шрифт з прямими гранями (як на ПК) */
-.brand .bt { font-family: Bahnschrift, 'DIN Alternate', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-weight: 700; letter-spacing: .04em; }
+.brand .bt { font-family: 'Montserrat Logo', Montserrat, 'Segoe UI', Roboto, Arial, sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: .12em; }
 .brand .bt b {
-  font-weight: 700;
+  font-weight: 600;
   padding: .02em .03em .14em; margin: -.02em -.03em -.14em;  /* щоб градієнт покривав і хвостики g, y, p */
   background: none; color: #ffffff; -webkit-text-fill-color: #ffffff; -webkit-text-stroke: 0;
   filter: drop-shadow(0 1px 0 rgba(0,0,0,.5)) drop-shadow(0 2px 3px rgba(0,0,0,.3));
@@ -219,3 +220,16 @@ body.noscroll { overflow: hidden; }
 .range-bar { display: flex; justify-content: space-between; margin-top: 6px; font-weight: 600; font-size: 15px; }
 .range-bar small { font-weight: 400; opacity: .8; }
 .coin small.hot { color: #b9dc9b; font-size: 11px; }
+
+/* журнал угод */
+.bnav { grid-template-columns: repeat(4, 1fr); }
+.jr-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.jr-sum > div { display: flex; flex-direction: column; } .jr-sum b { font-size: 17px; }
+.jr-sum p { grid-column: 1 / -1; margin: 4px 0 0; }
+.jr-list { list-style: none; margin: 0 8px; padding: 0; }
+.jr { padding: 10px 6px; border-bottom: 1px solid var(--line-soft); }
+.jr-top { display: flex; gap: 8px; align-items: baseline; } .jr-top b.num { margin-left: auto; }
+.jr-mid, .jr-bot { display: flex; gap: 10px; justify-content: space-between; margin-top: 3px; }
+
+/* як у макеті: CRYPTO — білим, SIGNS — зеленим */
+.brand .bt b:last-child { color: #2fe08a; -webkit-text-fill-color: #2fe08a; }
