@@ -1,0 +1,92 @@
+:root {
+  --bg: #0e141b; --panel: #141c25; --panel-2: #1a2430; --line: #273443; --line-soft: #1c2733;
+  --text: #d6dee8; --muted: #8596a8; --up: #38c797; --down: #ef6a7f; --amber: #e6ae4c; --blue: #6aaee8;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 15px/1.45 system-ui, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; padding-bottom: env(safe-area-inset-bottom); }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+h1, h2, h3 { margin: 0; font-weight: 600; }
+.num { font-variant-numeric: tabular-nums; }
+.up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); } .warn { color: var(--amber); }
+.small { font-size: 13px; }
+.pad { padding: 16px; }
+
+/* шапка */
+.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+  padding: calc(8px + env(safe-area-inset-top)) 14px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand .v { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--panel-2);
+  border: 1px solid var(--line); color: var(--up); font-weight: 800; font-size: 17px; }
+.brand .bt { display: flex; flex-direction: column; line-height: 1.05; font-size: 13px; letter-spacing: .02em; }
+.brand .bt b:last-child { color: var(--muted); font-weight: 600; }
+.sync { display: flex; align-items: center; gap: 7px; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); }
+.sync i { width: 8px; height: 8px; border-radius: 50%; background: var(--up); }
+.sync.busy i { background: var(--amber); animation: pulse 1s infinite alternate; }
+.sync.err i { background: var(--down); }
+@keyframes pulse { to { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .sync.busy i { animation: none; } }
+
+/* горизонти та таймфрейми */
+.hz, .tfs { display: flex; gap: 6px; padding: 10px 14px; overflow-x: auto; scrollbar-width: none; }
+.hz { position: sticky; top: calc(47px + env(safe-area-inset-top)); z-index: 4; background: var(--bg); border-bottom: 1px solid var(--line-soft); }
+.hz button, .tfs button { flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+  padding: 7px 13px; font-size: 14px; color: var(--muted); min-height: 36px; }
+.hz button.on, .tfs button.on { color: var(--text); background: var(--panel-2); border-color: var(--blue); }
+.hz button:disabled { opacity: .35; }
+.tfs.tgs { padding-top: 0; justify-content: flex-end; }
+.tfs .tog.on { border-color: var(--line); color: var(--text); }
+.tfs .fcbtn.on { box-shadow: 0 0 0 1px rgba(56, 199, 151, .7); border-color: rgba(56, 199, 151, .7); }
+
+/* список монет */
+.list { padding: 4px 0; }
+.row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "coin px" "fc fc"; gap: 4px 12px;
+  padding: 12px 14px; border-bottom: 1px solid var(--line-soft); }
+.row:active { background: var(--panel); }
+.coin { grid-area: coin; display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.coin b { font-size: 16px; }
+.coin small { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin { color: var(--amber); font-size: 9px; font-style: normal; align-self: center; }
+.px { grid-area: px; text-align: right; display: flex; gap: 8px; align-items: baseline; justify-content: flex-end; }
+.px small { font-size: 12.5px; }
+.fc { grid-area: fc; display: flex; align-items: center; justify-content: space-between; }
+.dir { font-size: 14px; } .dir b { font-weight: 700; }
+.stars { letter-spacing: 1px; font-size: 14px; }
+.stars i { font-style: normal; color: #3a4a5c; } .stars i.on { color: var(--amber); }
+.stars.none { color: var(--muted); }
+.alert { margin: 12px 14px; padding: 10px 12px; border: 1px solid rgba(239, 106, 127, .5); border-radius: 8px;
+  background: rgba(239, 106, 127, .08); font-size: 14px; }
+
+/* сторінка монети */
+.coinhead { display: flex; align-items: center; gap: 10px; padding: 12px 14px 4px; }
+.back { font-size: 30px; line-height: 1; color: var(--muted); padding: 0 6px 4px 0; }
+.coinhead h1 { font-size: 22px; display: flex; flex-direction: column; line-height: 1.1; }
+.coinhead h1 small { font-size: 12.5px; color: var(--muted); font-weight: 400; }
+.big { margin-left: auto; font-size: 20px; font-weight: 600; display: flex; flex-direction: column; align-items: flex-end; }
+.big small { font-size: 13px; font-weight: 400; }
+.chart { height: 340px; margin: 0 8px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.card { margin: 12px 8px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.card h2 { font-size: 15px; }
+.card h3 { font-size: 13px; color: var(--muted); font-weight: 500; margin-bottom: 4px; }
+.card p { margin: 8px 0 0; }
+.fc-top { display: flex; justify-content: space-between; align-items: center; }
+.fc-dir { font-size: 20px; font-weight: 600; } .fc-dir b { font-weight: 800; }
+.pbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 10px; gap: 2px; }
+.pbar i { display: block; } .pbar .d { background: var(--down); } .pbar .f { background: #3a4a5c; } .pbar .u { background: var(--up); }
+.plab { display: flex; justify-content: space-between; margin-top: 4px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 12px 0 0; font-size: 14px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; } .kv small { color: var(--muted); }
+.votes { list-style: none; padding: 0; margin: 10px 0 0; border-top: 1px solid var(--line-soft); }
+.votes li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.votes b { font-weight: 500; }
+.lv { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 8px; }
+.lv ul { list-style: none; padding: 0; margin: 0; }
+.lv li { display: flex; justify-content: space-between; padding: 4px 0; font-size: 14px; }
+.lv small { color: var(--muted); }
+
+.foot { padding: 14px 14px 28px; font-size: 12.5px; line-height: 1.5; }
+.foot p { margin: 0 0 6px; }
