@@ -152,7 +152,54 @@ async function applyVersion(ver, first = false) {
     if (!S.cfg.coins || !S.cfg.coins.length) S.cfg.coins = DEFAULT_COINS
   }
   await Promise.all(HORIZONS.map((h) => loadModel(h).catch((e) => console.warn('model', h, e))))
+  if (S.journal && S.journalV !== ver.journal) await loadJournal()
   return true
+}
+// ---------------------------------------------------------------- журнал угод (з ПК: автор, модель, тест скальпу)
+async function loadJournal() {
+  if (!S.ver || !S.ver.journal) return
+  try { S.journal = await getJSON('journal.json?v=' + S.ver.journal); S.journalV = S.ver.journal } catch (e) { S.journalErr = e.message }
+}
+const JR_ACC = [['user', 'Автор'], ['model', 'Модель'], ['test', 'Тест скальпу']]
+function journalView() {
+  const acc = S.jrAcc || 'user'
+  let rows = (S.journal && S.journal.accounts && S.journal.accounts[acc]) || []
+  if (acc === 'user') {
+    // твої угоди з телефона (віртуальний рахунок моделювання) разом з угодами з ПК
+    const ph = S.sim.positions.filter((p) => p.status === 'closed' || p.status === 'open').map((p) => ({
+      symbol: p.symbol, side: p.side, status: p.status, leverage: p.lev, margin: p.margin, entry: p.entry, exit: p.exit,
+      sl: p.sl, tp: p.tp, pnl: p.status === 'closed' ? p.pnl : null, roi_pct: p.status === 'closed' ? p.pnl / p.margin * 100 : null,
+      reason: p.reason, opened: p.opened, closed: p.closed, src: 'телефон', fc: p.meta ? { horizon: p.meta.horizon, p_dir: p.meta.p_dir } : null }))
+    rows = [...ph, ...rows.map((r) => ({ ...r, src: 'ПК' }))]
+  }
+  rows = rows.filter((r) => S.jrRes === 'win' ? r.pnl > 0 : S.jrRes === 'loss' ? r.pnl != null && r.pnl <= 0 : true)
+  rows.sort((a, b) => (b.closed || b.opened || 0) - (a.closed || a.opened || 0))
+  const closed = rows.filter((r) => r.status === 'closed' && r.pnl != null)
+  const tot = closed.reduce((a, r) => a + r.pnl, 0), wins = closed.filter((r) => r.pnl > 0).length
+  const reasons = {}
+  closed.forEach((r) => { reasons[r.reason] = (reasons[r.reason] || 0) + 1 })
+  const dt = (t) => t ? new Date(t).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
+  const list = rows.slice(0, 300).map((r) => `<li class="jr">
+      <div class="jr-top"><b>${esc(r.symbol.replace(/USDT$/, ''))}</b> <span class="${r.side === 'LONG' ? 'up' : 'down'}">${r.side} ${r.leverage}x</span>
+        ${r.src ? `<small class="muted">${r.src}</small>` : ''}
+        <b class="num ${r.pnl == null ? 'muted' : r.pnl >= 0 ? 'up' : 'down'}">${r.pnl == null ? 'відкрита' : (r.pnl >= 0 ? '+' : '') + r.pnl.toFixed(2) + ' USDT'}</b></div>
+      <div class="jr-mid small num"><span>${fmtP(r.entry)} → ${fmtP(r.exit)}</span><span class="muted">${r.roi_pct != null ? sgnPct(r.roi_pct, 1) : ''}</span></div>
+      <div class="jr-bot small muted"><span>${dt(r.opened)} → ${r.closed ? hhmm(r.closed) : '…'}</span><span>${esc(r.reason || '')}</span>
+        ${r.fc && r.fc.p_dir ? `<span>прогноз ${r.fc.horizon || ''} ${pct(r.fc.p_dir)}</span>` : ''}</div>
+    </li>`).join('')
+  return `${header()}
+  <nav class="tfs jr-acc" aria-label="Чиї угоди">${JR_ACC.map(([k, l]) => `<button class="${acc === k ? 'on' : ''}" data-jracc="${k}">${l}</button>`).join('')}</nav>
+  <nav class="tfs" aria-label="Результат">${[['all', 'Усі'], ['win', 'У плюсі'], ['loss', 'У мінусі']].map(([k, l]) =>
+    `<button class="${(S.jrRes || 'all') === k ? 'on' : ''}" data-jrres="${k}">${l}</button>`).join('')}</nav>
+  <section class="card jr-sum">
+    <div><span class="muted small">Угод</span><b class="num">${closed.length}</b></div>
+    <div><span class="muted small">У плюсі</span><b class="num">${wins}${closed.length ? ` (${Math.round(100 * wins / closed.length)}%)` : ''}</b></div>
+    <div><span class="muted small">Разом</span><b class="num ${tot >= 0 ? 'up' : 'down'}">${tot >= 0 ? '+' : ''}${tot.toFixed(2)}</b></div>
+    ${Object.keys(reasons).length ? `<p class="small muted">${Object.entries(reasons).map(([k, v]) => `${esc(k)}: ${v}`).join(' · ')}</p>` : ''}
+  </section>
+  ${!S.journal ? `<p class="muted pad">${S.journalErr ? 'Не вдалося завантажити журнал: ' + esc(S.journalErr) : (S.ver && S.ver.journal ? 'Завантажую журнал з ПК…' : 'Журнал ще не опубліковано з ПК.')}</p>` : ''}
+  <ul class="jr-list">${list || '<li class="muted pad">Угод немає.</li>'}</ul>
+  <p class="foot muted">${acc === 'test' ? 'Тест скальпу — угоди на історії за прогнозом моделі, навченої лише на даних до тесту.' : acc === 'model' ? 'Угоди, які модель відкривала сама (бот на ПК).' : 'Твої угоди: з віртуального рахунку на ПК і з моделювання на цьому телефоні.'} Журнал з ПК оновлюється кожні кілька хвилин.</p>`
 }
 async function syncLoop() {
   try {
@@ -229,7 +276,11 @@ function stars(level) {
 
 // ---------------------------------------------------------------- екрани
 // ---------------------------------------------------------------- спільні елементи екранів
-const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="vs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9fae"/><stop offset=".5" stop-color="#f0566e"/><stop offset="1" stop-color="#c23651"/></linearGradient><linearGradient id="vl" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#14905f"/><stop offset=".55" stop-color="#2ccb92"/><stop offset="1" stop-color="#9bf9d6"/></linearGradient></defs><polygon points="7.40,12.60 19.00,12.60 32.74,41.89 43.68,23.42 37.59,19.81 54.83,14.92 58.81,32.39 52.72,28.78 31.66,64.31" fill="#06090d" stroke="#06090d" stroke-width="2.6" stroke-linejoin="round" opacity=".85"/><polygon points="7.40,12.60 19.00,12.60 32.74,41.89 31.66,64.31" fill="#6d1627" stroke="#6d1627" stroke-width="1" stroke-linejoin="round"/><polygon points="31.66,64.31 32.74,41.89 43.68,23.42 37.59,19.81 54.83,14.92 58.81,32.39 52.72,28.78" fill="#0c5a3d" stroke="#0c5a3d" stroke-width="1" stroke-linejoin="round"/><polygon points="5.70,10.00 17.30,10.00 31.04,39.29 41.98,20.82 35.89,17.21 53.13,12.32 57.11,29.79 51.02,26.18 29.96,61.71" fill="none" stroke="#070b10" stroke-width="2.6" stroke-linejoin="round"/><polygon points="5.70,10.00 17.30,10.00 31.04,39.29 29.96,61.71" fill="url(#vs)"/><polygon points="29.96,61.71 31.04,39.29 41.98,20.82 35.89,17.21 53.13,12.32 57.11,29.79 51.02,26.18" fill="url(#vl)"/><polyline points="5.70,10.00 17.30,10.00" fill="none" stroke="#ffd3da" stroke-width="1.1" stroke-linecap="round" opacity=".9"/><polyline points="5.70,10.00 29.96,61.71" fill="none" stroke="#ffc2cc" stroke-width="1" opacity=".55"/><polyline points="57.11,29.79 53.13,12.32" fill="none" stroke="#e6fff5" stroke-width="1.1" stroke-linecap="round" opacity=".85"/><polyline points="31.04,39.29 41.98,20.82 35.89,17.21" fill="none" stroke="#e6fff5" stroke-width=".9" stroke-linejoin="round" opacity=".45"/></svg>`
+const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 86 86"><defs>
+<linearGradient id="csr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a8c"/><stop offset=".5" stop-color="#e0344f"/><stop offset="1" stop-color="#8f1a2e"/></linearGradient>
+<linearGradient id="csg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0f8a4f"/><stop offset=".55" stop-color="#25d07f"/><stop offset="1" stop-color="#9bffcf"/></linearGradient>
+<filter id="csgg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2"/></filter>
+</defs><g opacity="0.45" filter="url(#csgg)"><polygon points="49.54,84.63 78.54,34.63 69.46,29.37 40.46,79.37" fill="#25d07f"/><polygon points="85.25,38.52 81.53,19.02 62.75,25.48" fill="#25d07f"/></g><polygon points="19.40,35.20 38.40,35.20 60.40,75.20 50.40,85.20" fill="#000" opacity=".45"/><polygon points="18.00,33.00 37.00,33.00 59.00,73.00 49.00,83.00" fill="url(#csr)"/><polygon points="18.00,33.00 37.00,33.00 40.20,38.50 21.20,38.50" fill="#fff" opacity="0.35"/><polygon points="49.54,84.63 78.54,34.63 69.46,29.37 40.46,79.37" fill="url(#csg)"/><polygon points="85.25,38.52 81.53,19.02 62.75,25.48" fill="url(#csg)"/><line x1="49.54" y1="84.63" x2="78.54" y2="34.63" stroke="#eafff4" stroke-opacity=".55" stroke-width="1.1"/><polygon points="49.54,84.63 55.56,74.25 46.48,68.99 40.46,79.37" fill="#ffffff" opacity=".16"/></svg>`
 function header() {
   const st = S.err ? 'err' : S.loading ? 'busy' : 'ok'
   const when = S.updated ? hhmm(S.updated) : '…'
@@ -249,6 +300,7 @@ function bottomNav() {
     ${item('#/', 'list', 'Прогноз', '<svg viewBox="0 0 24 24"><path d="M4 18h16M4 12h10M4 6h16"/></svg>')}
     ${item('#/c/' + b, 'coin', 'Графік', '<svg viewBox="0 0 24 24"><path d="M4 19l5-6 4 3 7-9"/></svg>')}
     ${item('#/sim/' + b, 'sim', 'Моделювання', '<svg viewBox="0 0 24 24"><path d="M7 4v16M7 8h-2v6h2M17 4v16M17 10h-2v4h2"/></svg>')}
+    ${item('#/j', 'journal', 'Журнал', '<svg viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"/></svg>')}
   </nav>`
 }
 function horizonBar() {
@@ -754,7 +806,7 @@ async function liveTick() {
 // ---------------------------------------------------------------- маршрутизація та події
 function parseRoute() {
   const m = location.hash.match(/^#\/(c|sim)\/([A-Z0-9]+)/i)
-  S.route = m ? { view: m[1] === 'c' ? 'coin' : 'sim', base: m[2].toUpperCase() } : { view: 'list' }
+  S.route = m ? { view: m[1] === 'c' ? 'coin' : 'sim', base: m[2].toUpperCase() } : location.hash.startsWith('#/j') ? { view: 'journal' } : { view: 'list' }
   if (S.route.base) S.lastBase = S.route.base
 }
 function render() {
@@ -770,6 +822,9 @@ function render() {
     root.innerHTML = (view === 'coin' ? coinView(base) : simView(base)) + bottomNav()
     drawChart(base, view)
     if (view === 'sim') updateSummary()
+  } else if (view === 'journal') {
+    root.innerHTML = journalView() + bottomNav()
+    if (!S.journal && S.ver && S.ver.journal) loadJournal().then(() => { if (S.route.view === 'journal') render() })
   } else {
     root.innerHTML = listView() + bottomNav()
   }
@@ -811,6 +866,8 @@ document.addEventListener('click', (e) => {
   }
   if (b.id === 'filters') { S.showFilters = !S.showFilters; render(); return }
   if (b.dataset.filter) { S.listFilter = b.dataset.filter; lsSet('vp-filter', S.listFilter); render(); return }
+  if (b.dataset.jracc) { S.jrAcc = b.dataset.jracc; render(); return }
+  if (b.dataset.jrres) { S.jrRes = b.dataset.jrres; render(); return }
   if (b.dataset.tool) { S.tools[b.dataset.tool] = !S.tools[b.dataset.tool]; lsSet('vp-tools', S.tools); render(); return }
   const F = S.form
   if (b.id === 'refresh') { refresh(); return }
