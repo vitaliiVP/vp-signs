@@ -93,6 +93,8 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .dir { font-size: 14px; } .dir b { font-weight: 700; }
 .stars { letter-spacing: 1px; font-size: 14px; }
 .stars i { font-style: normal; color: #3a4a5c; } .stars i.on { color: var(--amber); }
+/* кольори зірок за впевненістю — пудрові: 1 — рожева, 2 — жовта, 3 — салатова (як на ПК) */
+.stars.s1 i.on { color: #e7a6b6; } .stars.s2 i.on { color: #e6cf8f; } .stars.s3 i.on { color: #b9dc9b; }
 .stars.none { color: var(--muted); }
 .alert { margin: 12px 14px; padding: 10px 12px; border: 1px solid rgba(239, 106, 127, .5); border-radius: 8px;
   background: rgba(239, 106, 127, .08); font-size: 14px; }
@@ -216,3 +218,4 @@ body.noscroll { overflow: hidden; }
 .range-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .range-bar { display: flex; justify-content: space-between; margin-top: 6px; font-weight: 600; font-size: 15px; }
 .range-bar small { font-weight: 400; opacity: .8; }
+.coin small.hot { color: #b9dc9b; font-size: 11px; }
