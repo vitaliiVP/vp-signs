@@ -132,3 +132,52 @@ export function resample(bars, minutes) {
   }
   return out
 }
+
+export function sma(a, n) {
+  const out = new Array(a.length).fill(null)
+  let s = 0
+  for (let i = 0; i < a.length; i++) {
+    s += a[i]
+    if (i >= n) s -= a[i - n]
+    if (i >= n - 1) out[i] = s / n
+  }
+  return out
+}
+
+/** Смуги Боллінджера (20, 2σ) — як на ПК. */
+export function bollinger(c, n = 20, k = 2) {
+  const mid = sma(c, n), up = new Array(c.length).fill(null), lo = new Array(c.length).fill(null)
+  for (let i = n - 1; i < c.length; i++) {
+    let s = 0
+    for (let j = i - n + 1; j <= i; j++) s += (c[j] - mid[i]) ** 2
+    const sd = Math.sqrt(s / n)
+    up[i] = mid[i] + k * sd; lo[i] = mid[i] - k * sd
+  }
+  return { mid, up, lo }
+}
+
+/** VWAP від початку доби (UTC). */
+export function vwap(bars) {
+  const out = []
+  let day = null, pv = 0, vv = 0
+  for (const b of bars) {
+    const d = Math.floor(b.t / 86400000)
+    if (d !== day) { day = d; pv = 0; vv = 0 }
+    pv += ((b.h + b.l + b.c) / 3) * b.v; vv += b.v
+    out.push(vv > 0 ? pv / vv : null)
+  }
+  return out
+}
+
+/** MACD (12, 26, 9). */
+export function macd(c) {
+  const e12 = ema(c, 12), e26 = ema(c, 26)
+  const line = c.map((_, i) => (e12[i] == null || e26[i] == null ? null : e12[i] - e26[i]))
+  const first = line.findIndex((x) => x != null)
+  const sig = new Array(c.length).fill(null)
+  if (first >= 0) {
+    const s = ema(line.slice(first), 9)
+    s.forEach((x, i) => { sig[first + i] = x })
+  }
+  return { line, sig, hist: line.map((x, i) => (x == null || sig[i] == null ? null : x - sig[i])) }
+}
