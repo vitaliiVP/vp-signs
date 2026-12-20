@@ -1,7 +1,7 @@
 // Crypto Signs — мобільна версія. Дані бере сам телефон напряму з Binance Futures,
 // модель і перелік монет приходять з ПК (GitHub Pages). Нічого не збирає і не зберігає на сервері.
 import { buildFeatures, FEATURE_VERSION, MIN_BARS } from './features.js?v=781b6f348819'
-import { forecast, HORIZON_BARS, touchProb } from './model.js?v=4c5d821608e1'
+import { forecast, HORIZON_BARS, touchProb } from './model.js?v=e352e79acd24'
 import { levels, ema, rsi, resample, bollinger, vwap, macd } from './indicators.js?v=c9eb83979c92'
 import * as sim from './sim.js?v=2865ee2d8e4f'
 
@@ -268,6 +268,9 @@ function fmtDate(x) {
   return isNaN(d) ? String(x) : d.toLocaleDateString('uk-UA')
 }
 const hhmm = (t) => new Date(t).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
+const NO_DIR_P = 0.55
+const noDir = (f) => f && f.direction && f.p_dir < NO_DIR_P
+const rangeW = (f) => f && f.range ? (f.range.low_pct + f.range.high_pct) / 2 : null
 function stars(level) {
   const n = { low: 1, medium: 2, high: 3 }[level]
   if (!n) return '<span class="stars none">—</span>'
@@ -346,6 +349,7 @@ function chartBlock(cls = '') {
 function fcCell(f) {
   if (!f) return '<span class="muted small">…</span>'
   if (!f.direction) return `<span class="muted small" title="${esc(f.reason || '')}">немає</span>`
+  if (noDir(f)) return `<span class="dir flat">↕ напрямку немає${rangeW(f) != null ? ` <b>±${rangeW(f).toFixed(2)}%</b>` : ''}</span>${stars(f.confidence.level)}`
   const up = f.direction === 'LONG'
   return `<span class="dir ${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} <b>${pct(f.p_dir)}</b></span>${stars(f.confidence.level)}`
 }
@@ -421,7 +425,7 @@ function listView() {
   })
   coins = coins.filter(({ c, f }) => filt === 'all' || (filt === 'pinned' && c.pinned) ||
     (filt === 'stars2' && f && f.direction && (STARS_N[f.confidence.level] || 0) >= 2) ||
-    (filt === 'up' && f && f.direction === 'LONG') || (filt === 'down' && f && f.direction === 'SHORT'))
+    (filt === 'up' && f && f.direction === 'LONG' && !noDir(f)) || (filt === 'down' && f && f.direction === 'SHORT' && !noDir(f)))
   const val = {
     coin: (x) => x.c.base, mcap: (x) => x.mcap || 0,
     price: (x) => (x.d && x.d.chg24 != null ? x.d.chg24 : -1e9), fc: (x) => fcScore(x.f),
@@ -488,7 +492,9 @@ function fcPanel(f, h, price) {
   const votes = (f.votes || []).filter((v) => v.vote !== 0)
   return `<section class="card fc-card">
     <div class="fc-top"><h2>Прогноз на ${H_LABEL[h]}</h2>${stars(f.confidence.level)}</div>
-    <p class="fc-dir ${up ? 'up' : 'down'}">${up ? '▲ Ймовірніше ріст' : '▼ Ймовірніше падіння'} <b>${pct(f.p_dir)}</b></p>
+    ${noDir(f) ? `<p class="fc-dir flat">↕ Напрямку немає</p>
+    <p class="small muted">Ріст і падіння майже рівноймовірні (${pct(split(f).up)} : ${pct(split(f).down)}) — це як підкинути монетку. Модель тут нічого не знає про напрям, тому зірок немає. Корисне — діапазон нижче: куди ціна найімовірніше дійде і з яким шансом.</p>`
+    : `<p class="fc-dir ${up ? 'up' : 'down'}">${up ? '▲ Ймовірніше ріст' : '▼ Ймовірніше падіння'} <b>${pct(f.p_dir)}</b></p>`}
     <div class="pbar" role="img" aria-label="падіння ${pct(split(f).down)}, ріст ${pct(split(f).up)}">
       <i class="d" style="flex:${split(f).down}"></i><i class="u" style="flex:${split(f).up}"></i></div>
     <div class="plab small"><span class="down">падіння ${pct(split(f).down)}</span><span class="up">ріст ${pct(split(f).up)}</span></div>
@@ -546,7 +552,7 @@ function fcStrip(f, h) {
   if (!f.direction) return `<p class="fc-strip muted">Прогноз на ${H_LABEL[h]}: ${esc(f.reason)}</p>`
   const up = f.direction === 'LONG'
   return `<div class="fc-strip">
-    <span>Прогноз ${H_LABEL[h]}: <b class="${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} ${pct(f.p_dir)}</b> ${stars(f.confidence.level)}</span>
+    <span>Прогноз ${H_LABEL[h]}: ${noDir(f) ? '<b class="flat">↕ напрямку немає</b>' : `<b class="${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} ${pct(f.p_dir)}</b>`} ${stars(f.confidence.level)}</span>
     <span class="small muted num">${f.range ? `діапазон 80%: ${fmtP(f.range.low)} – ${fmtP(f.range.high)}` : `межі ${fmtP(f.down_price)} – ${fmtP(f.up_price)}`}</span>
   </div>`
 }
@@ -718,8 +724,9 @@ async function drawChart(base, mode) {
   }
   const f = d.fc ? d.fc[TF_HORIZON[S.tf]] : null
   if (S.showFc && f && f.direction) {
-    line(f.up_price, '#38c797', `ріст ${pct(split(f).up)}`, 0)
-    line(f.down_price, '#ef6a7f', `падіння ${pct(split(f).down)}`, 0)
+    const tu = f.range && f.range.touch_up_barrier, td = f.range && f.range.touch_down_barrier
+    line(f.up_price, '#38c797', noDir(f) ? (tu != null ? `↑ дійде ${pct(tu)}` : '↑ межа') : `ріст ${pct(split(f).up)}`, 0)
+    line(f.down_price, '#ef6a7f', noDir(f) ? (td != null ? `↓ дійде ${pct(td)}` : '↓ межа') : `падіння ${pct(split(f).down)}`, 0)
     if (f.range) { line(f.range.high, 'rgba(180,200,220,.6)', 'межа 80%', 2); line(f.range.low, 'rgba(180,200,220,.6)', 'межа 80%', 2) }
   }
   if (mode === 'sim') {
