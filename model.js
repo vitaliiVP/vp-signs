@@ -147,6 +147,8 @@ export function forecast(m, row, ctx, horizon) {
   const score = 0.30 * statusF + 0.25 * margin + 0.20 * 0.5 + 0.15 * (agree ?? 0.5) + 0.10 * fresh
   let level = score >= 0.70 ? 'high' : score >= 0.45 ? 'medium' : 'low'
   if (status === 'probabilities_only' && level === 'high') level = 'medium'
+  if (pDir < 0.55) { level = 'none'; notes.push(`ріст і падіння майже рівні (${Math.round(pDir * 100)} : ${100 - Math.round(pDir * 100)}) — напрямку немає, орієнтуйся на діапазон`) }
+  else if (pDir < 0.60 && level !== 'low') level = 'low'
   return {
     direction, p_up: pu, p_down: pd, p_flat: pf, p_dir: pDir, barrier: b,
     up_price: ctx.price * (1 + b), down_price: ctx.price * (1 - b),
