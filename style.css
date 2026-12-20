@@ -235,3 +235,6 @@ body.noscroll { overflow: hidden; }
 /* як у макеті: CRYPTO — білим, SIGNS — зеленим */
 .brand .bt b:last-child { color: #2fe08a; -webkit-text-fill-color: #2fe08a;
   font-weight: 700; letter-spacing: .385em; margin-right: -.265em; }  /* жирне SIGNS, розтягнуте до ширини CRYPTO */
+
+.dir.flat, .fc-dir.flat, b.flat { color: #b4c3d3; }
+.stars.none { color: #5c6b7a; }
