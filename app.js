@@ -10,11 +10,12 @@ const BAR = 300000
 const NEED_BARS = 2000
 const SYNC_EVERY = 3 * 60 * 1000
 const MAX_BAR_AGE_S = 12 * 60
-const HORIZONS = ['15m', '30m', '1h', '4h', '1d']
-const H_LABEL = { '15m': '15 хв', '30m': '30 хв', '1h': '1 год', '4h': '4 год', '1d': '1 день' }
+const HORIZONS = ['5m', '15m', '30m', '1h', '4h', '1d']
+const LOCAL_HORIZONS = ['15m', '30m', '1h', '4h', '1d']   // те, що телефон уміє порахувати сам (поточне ядро)
+const H_LABEL = { '5m': '5 хв', '15m': '15 хв', '30m': '30 хв', '1h': '1 год', '4h': '4 год', '1d': '1 день' }
 const TFS = [['5m', 5], ['15m', 15], ['30m', 30], ['1h', 60], ['4h', 240]]
-const TF_HORIZON = { '5m': '15m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h' }
-const STATUS_UA = { validated: 'перевірена на історії', probabilities_only: 'ймовірності відкалібровані, перевага не підтверджена', unvalidated: 'не пройшла перевірку' }
+const TF_HORIZON = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h' }
+const STATUS_UA = { core2: 'нове ядро на ПК (ансамбль моделей, калібрування, перевірка на історії)', validated: 'перевірена на історії', probabilities_only: 'ймовірності відкалібровані, перевага не підтверджена', unvalidated: 'не пройшла перевірку' }
 const DEFAULT_COINS = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP'].map((b) => ({ base: b, symbol: b + 'USDT', name: b, pinned: false }))
 
 function lsGet(k, def) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? def : v } catch (e) { return def } }
@@ -72,7 +73,7 @@ async function loadCoin(c) {
     getJSON(`${FAPI}/fapi/v1/ticker/24hr?symbol=${c.symbol}`).catch(() => null),
   ])
   return {
-    bars, at: Date.now(),
+    base: c.base || c.symbol.replace(/USDT$/, ''), bars, at: Date.now(),
     funding: fr.map((x) => [x.fundingTime, +x.fundingRate]),
     fundingNow: prem ? +prem.lastFundingRate : null,
     ls: ls && ls[0] ? +ls[0].longShortRatio : null,
@@ -98,14 +99,14 @@ function togglePin(base) {
 function computeForecasts(d) {
   const closed = closedOnly(d.bars)
   const res = {}
-  if (closed.length < MIN_BARS) { for (const h of HORIZONS) res[h] = { reason: `замало свічок: ${closed.length} із ${MIN_BARS}` }; return res }
+  if (closed.length < MIN_BARS) { for (const h of HORIZONS) res[h] = { reason: `замало свічок: ${closed.length} із ${MIN_BARS}` }; return overlaySnap(d, res) }
   const last = closed[closed.length - 1]
   const ageS = (Date.now() - (last.t + BAR)) / 1000
   const tail = closed.slice(-MIN_BARS)
   const miss = (MIN_BARS - 1) - (last.t - tail[0].t) / BAR
   const btcClosed = S.btc ? closedOnly(S.btc.bars) : null
   let feats = null
-  for (const h of HORIZONS) {
+  for (const h of LOCAL_HORIZONS) {
     const m = S.models[h]
     if (!m) { res[h] = { reason: S.ver && S.ver.models && S.ver.models[h] ? 'модель завантажується…' : 'модель для цього горизонту ще не навчена' }; continue }
     if (ageS > MAX_BAR_AGE_S) { res[h] = { reason: `дані неактуальні: остання свічка закрилась ${Math.round(ageS / 60)} хв тому` }; continue }
@@ -117,7 +118,25 @@ function computeForecasts(d) {
     res[h].bar_t = last.t
     res[h].valid_until = last.t + BAR + HORIZON_BARS[h] * BAR
   }
+  return overlaySnap(d, res)
+}
+// Прогнози нового ядра з ПК (оновлюються раз на 15 хв). Свіжі — замінюють локальний розрахунок;
+// застарілі (ПК вимкнений) — не показуємо як актуальні: лишається локальний прогноз поточного ядра.
+const SNAP_MAX_AGE = { '5m': 20 * 60e3, '15m': 25 * 60e3, '30m': 35 * 60e3, '1h': 70 * 60e3, '4h': 4 * 3600e3, '1d': 24 * 3600e3 }
+function overlaySnap(d, res) {
+  const snap = S.snap
+  const fc = snap && snap.fc && d.base ? snap.fc[d.base] : null
+  for (const h of HORIZONS) {
+    const x = fc && fc[h]
+    const fresh = x && snap.at && Date.now() - snap.at <= SNAP_MAX_AGE[h]
+    if (fresh) res[h] = { ...x, pc: true, pc_at: snap.at }
+    else if (!res[h]) res[h] = { reason: snap ? `прогноз з ПК застарів (оновлено ${new Date(snap.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })}) — увімкни програму на ПК` : 'прогноз на 5 хв дає лише програма на ПК — чекаю синхронізації' }
+  }
   return res
+}
+async function loadSnap() {
+  if (!S.ver || !S.ver.forecasts || S.snapV === S.ver.forecasts) return
+  try { S.snap = await getJSON('forecasts.json?v=' + S.ver.forecasts); S.snapV = S.ver.forecasts } catch (e) { /* наступного разу */ }
 }
 function sigmaLast(bars) {
   const c = bars.slice(-49).map((b) => b.c), r = []
@@ -151,7 +170,8 @@ async function applyVersion(ver, first = false) {
     try { S.cfg = await getJSON('config.json?v=' + ver.config) } catch (e) { /* лишаємо попередній */ }
     if (!S.cfg.coins || !S.cfg.coins.length) S.cfg.coins = DEFAULT_COINS
   }
-  await Promise.all(HORIZONS.map((h) => loadModel(h).catch((e) => console.warn('model', h, e))))
+  await Promise.all(LOCAL_HORIZONS.map((h) => loadModel(h).catch((e) => console.warn('model', h, e))))
+  await loadSnap()
   if (S.journal && S.journalV !== ver.journal) await loadJournal()
   return true
 }
@@ -261,7 +281,7 @@ function fmtP(x) {
 }
 const pct = (x, d = 0) => (x * 100).toFixed(d) + '%'
 /** Ріст : падіння у пропорції (разом 100%) — серед випадків, коли ціна дійде до однієї з меж. */
-const split = (f) => { const s = f.p_up + f.p_down; return s > 0 ? { up: f.p_up / s, down: f.p_down / s } : { up: 0.5, down: 0.5 } }
+const split = (f) => { if (f.signal != null) return { up: f.p_up, down: f.p_down }; const s = f.p_up + f.p_down; return s > 0 ? { up: f.p_up / s, down: f.p_down / s } : { up: 0.5, down: 0.5 } }
 const sgnPct = (x, d = 2) => (x > 0 ? '+' : '') + x.toFixed(d) + '%'
 function fmtDate(x) {
   const d = typeof x === 'number' ? new Date(x < 1e12 ? x * 1000 : x) : new Date(x)
@@ -269,7 +289,9 @@ function fmtDate(x) {
 }
 const hhmm = (t) => new Date(t).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
 const NO_DIR_P = 0.55
-const noDir = (f) => f && f.direction && f.p_dir < NO_DIR_P
+const noDir = (f) => f && f.direction && (f.signal != null ? f.signal === 'NONE' : f.p_dir < NO_DIR_P)
+const noDirTxt = (f) => (f && f.signal != null ? 'сигналу немає' : 'напрямку немає')
+const c2probs = (f) => `▲${Math.round(f.p_up * 100)} ▼${Math.round(f.p_down * 100)} ↔${Math.round(f.p_flat * 100)}`
 const rangeW = (f) => f && f.range ? (f.range.low_pct + f.range.high_pct) / 2 : null
 function stars(level) {
   const n = { low: 1, medium: 2, high: 3 }[level]
@@ -322,7 +344,7 @@ function bottomNav() {
 }
 function horizonBar() {
   return `<nav class="hz" aria-label="Горизонт прогнозу">${HORIZONS.map((h) =>
-    `<button class="${h === S.horizon ? 'on' : ''}" data-h="${h}" ${S.ver && S.ver.models && !S.ver.models[h] ? 'disabled' : ''}>${H_LABEL[h]}</button>`).join('')}</nav>`
+    `<button class="${h === S.horizon ? 'on' : ''}" data-h="${h}" ${S.ver && S.ver.models && !S.ver.models[h] && !S.ver.forecasts ? 'disabled' : ''}>${H_LABEL[h]}</button>`).join('')}</nav>`
 }
 function coinChips(base, view) {
   const coins = allCoins()
@@ -349,7 +371,9 @@ function chartBlock(cls = '') {
 function fcCell(f) {
   if (!f) return '<span class="muted small">…</span>'
   if (!f.direction) return `<span class="muted small" title="${esc(f.reason || '')}">немає</span>`
-  if (noDir(f)) return `<span class="dir flat">↕ напрямку немає${rangeW(f) != null ? ` <b>±${rangeW(f).toFixed(2)}%</b>` : ''}</span>${stars(f.confidence.level)}`
+  if (noDir(f)) return f.signal != null
+    ? `<span class="dir flat">↕ сигналу немає <small class="muted">${c2probs(f)}</small></span>${stars(f.confidence.level)}`
+    : `<span class="dir flat">↕ напрямку немає${rangeW(f) != null ? ` <b>±${rangeW(f).toFixed(2)}%</b>` : ''}</span>${stars(f.confidence.level)}`
   const up = f.direction === 'LONG'
   return `<span class="dir ${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} <b>${pct(f.p_dir)}</b></span>${stars(f.confidence.level)}`
 }
@@ -492,7 +516,9 @@ function fcPanel(f, h, price) {
   const votes = (f.votes || []).filter((v) => v.vote !== 0)
   return `<section class="card fc-card">
     <div class="fc-top"><h2>Прогноз на ${H_LABEL[h]}</h2>${stars(f.confidence.level)}</div>
-    ${noDir(f) ? `<p class="fc-dir flat">↕ Напрямку немає</p>
+    ${noDir(f) && f.signal != null ? `<p class="fc-dir flat">↕ Сигналу немає</p>
+    <p class="small muted">${esc(f.signal_reason || '')}. Ймовірності: ▲ LONG ${pct(f.p_up)} · ▼ SHORT ${pct(f.p_down)} · ↔ без руху ${pct(f.p_flat)}. Сигнал з'являється від 65% і лише якщо на історії такі прогнози справджувались.</p>`
+    : noDir(f) ? `<p class="fc-dir flat">↕ Напрямку немає</p>
     <p class="small muted">Ріст і падіння майже рівноймовірні (${pct(split(f).up)} : ${pct(split(f).down)}) — це як підкинути монетку. Модель тут нічого не знає про напрям, тому зірок немає. Корисне — діапазон нижче: куди ціна найімовірніше дійде і з яким шансом.</p>`
     : `<p class="fc-dir ${up ? 'up' : 'down'}">${up ? '▲ Ймовірніше ріст' : '▼ Ймовірніше падіння'} <b>${pct(f.p_dir)}</b></p>`}
     <div class="pbar" role="img" aria-label="падіння ${pct(split(f).down)}, ріст ${pct(split(f).up)}">
@@ -519,7 +545,7 @@ function fcPanel(f, h, price) {
     ${f.strength === 'weak' ? '<p class="small warn">Ймовірності росту й падіння майже рівні — напрямок дуже слабкий.</p>' : ''}
     ${votes.length ? `<ul class="votes small">${votes.map((v) => `<li><span>${esc(v.name)}</span><b class="${v.vote > 0 ? 'up' : 'down'}">${v.vote > 0 ? 'за ріст' : 'за падіння'}</b></li>`).join('')}</ul>` : ''}
     ${(f.notes || []).map((n) => `<p class="small muted">${esc(n)}</p>`).join('')}
-    <p class="small muted">Модель: ${STATUS_UA[f.status] || f.status}. Впевненість спрощена (оцінка ${f.confidence.score}).</p>
+    <p class="small muted">${f.pc ? `Прогноз з ПК, нове ядро (оновлено ${new Date(f.pc_at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })}).` : `Модель: ${STATUS_UA[f.status] || f.status}. Впевненість спрощена (оцінка ${f.confidence.score}).`}</p>
   </section>`
 }
 function levelsPanel(lv) {
@@ -552,7 +578,7 @@ function fcStrip(f, h) {
   if (!f.direction) return `<p class="fc-strip muted">Прогноз на ${H_LABEL[h]}: ${esc(f.reason)}</p>`
   const up = f.direction === 'LONG'
   return `<div class="fc-strip">
-    <span>Прогноз ${H_LABEL[h]}: ${noDir(f) ? '<b class="flat">↕ напрямку немає</b>' : `<b class="${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} ${pct(f.p_dir)}</b>`} ${stars(f.confidence.level)}</span>
+    <span>Прогноз ${H_LABEL[h]}: ${noDir(f) ? `<b class="flat">↕ ${noDirTxt(f)}</b>` : `<b class="${up ? 'up' : 'down'}">${up ? '▲ ріст' : '▼ падіння'} ${pct(f.p_dir)}</b>`} ${stars(f.confidence.level)}</span>
     <span class="small muted num">${f.range ? `діапазон 80%: ${fmtP(f.range.low)} – ${fmtP(f.range.high)}` : `межі ${fmtP(f.down_price)} – ${fmtP(f.up_price)}`}</span>
   </div>`
 }
@@ -725,8 +751,13 @@ async function drawChart(base, mode) {
   const f = d.fc ? d.fc[TF_HORIZON[S.tf]] : null
   if (S.showFc && f && f.direction) {
     const tu = f.range && f.range.touch_up_barrier, td = f.range && f.range.touch_down_barrier
-    line(f.up_price, '#38c797', noDir(f) ? (tu != null ? `↑ дійде ${pct(tu)}` : '↑ межа') : `ріст ${pct(split(f).up)}`, 0)
-    line(f.down_price, '#ef6a7f', noDir(f) ? (td != null ? `↓ дійде ${pct(td)}` : '↓ межа') : `падіння ${pct(split(f).down)}`, 0)
+    if (f.signal != null) {
+      line(f.up_price, '#38c797', `LONG ${pct(f.p_up)}`, 0)
+      line(f.down_price, '#ef6a7f', `SHORT ${pct(f.p_down)}`, 0)
+    } else {
+      line(f.up_price, '#38c797', noDir(f) ? (tu != null ? `↑ дійде ${pct(tu)}` : '↑ межа') : `ріст ${pct(split(f).up)}`, 0)
+      line(f.down_price, '#ef6a7f', noDir(f) ? (td != null ? `↓ дійде ${pct(td)}` : '↓ межа') : `падіння ${pct(split(f).down)}`, 0)
+    }
     if (f.range) { line(f.range.high, 'rgba(180,200,220,.6)', 'межа 80%', 2); line(f.range.low, 'rgba(180,200,220,.6)', 'межа 80%', 2) }
   }
   if (mode === 'sim') {
